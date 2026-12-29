@@ -41,7 +41,7 @@ TEST_CASE("できあがったバンドル: ID、名前、分類、版") {
     CHECK(classes[0].name() == "SimplePanner");
     CHECK(classes[0].category() == kVstAudioEffectClass);
     CHECK(classes[0].subCategoriesString() == "Fx|Spatial");
-    CHECK(classes[0].version() == "2.0.0");
+    CHECK(classes[0].version() == SPN_VERSION);  // 版は公開のたびに上がるので、CMake の版と比べる
 }
 
 TEST_CASE("バス: 音声の入力 1 本と出力 1 本。初めはどちらもステレオ") {

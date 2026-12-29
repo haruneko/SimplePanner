@@ -53,6 +53,7 @@ target_include_directories(spn_plugin_tests SYSTEM PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest")
 get_target_property(bundle SimplePanner SMTG_PLUGIN_PACKAGE_PATH)
 target_compile_definitions(spn_plugin_tests PRIVATE SPN_BUNDLE="${bundle}"
+  SPN_VERSION="${PROJECT_VERSION}"
   SPN_RESOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resource")
 # できあがったバンドルも読み込んで試す
 add_dependencies(spn_plugin_tests SimplePanner)
