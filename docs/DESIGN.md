@@ -76,7 +76,11 @@ public:
     // 入力が止まってから出力が 0 になるまでのサンプル数の上限。prepare の前でも呼べる(§2.7)。
     static int tailSamplesFor(double sampleRate) noexcept;
 
-    // 遅延の入れ物と補間の表を確保する。オーディオスレッド以外から呼ぶ。
+    Panner();                                       // 中身は .cpp に隠す(コピーはできない)
+    ~Panner();
+
+    // 遅延の入れ物と補間の表を確保し、reset() も済ませる。設定値は残す。オーディオスレッド以外から呼ぶ。
+    // 呼ぶ前に process しても落ちない(遅らせず、滑らかにもしない)。
     void prepare(double sampleRate);
     // 遅延の中身を消し、動いている途中の値をすべて目標に揃える。設定値は残す。
     // 確保しない。次の process までに届いた setParam は、滑らかにせずすぐ効く(§2.5)。
