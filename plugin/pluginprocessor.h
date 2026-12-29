@@ -38,7 +38,8 @@ public:
 private:
     ParameterValues currentValues() const;
     void applyLoadedState();
-    void applyParameterChanges(Vst::IParameterChanges* changes);
+    void startFromParameterChanges(Vst::IParameterChanges& changes, bool hasAudio);
+    void applyParameterChanges(Vst::IParameterChanges* changes, bool hasAudio);
 
     PannerEngine mEngine;
 

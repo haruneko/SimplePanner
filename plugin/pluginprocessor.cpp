@@ -101,10 +101,36 @@ void SimplePannerProcessor::applyLoadedState()
 }
 
 //------------------------------------------------------------------------
-void SimplePannerProcessor::applyParameterChanges(Vst::IParameterChanges* changes)
+// 最初の音より前に届いた値は、つなぐ前の音が無いので、そこから始める。
+// これから音を通すブロックなら、頭(位置 0)の点だけがそれにあたる
+//------------------------------------------------------------------------
+void SimplePannerProcessor::startFromParameterChanges(Vst::IParameterChanges& changes, bool hasAudio)
+{
+    ParameterValues values = currentValues();
+    const int32 numParamsChanged = changes.getParameterCount();
+    for (int32 i = 0; i < numParamsChanged; i++)
+    {
+        Vst::IParamValueQueue* paramQueue = changes.getParameterData(i);
+        if (!paramQueue || paramQueue->getParameterId() >= kParamCount)
+            continue;
+
+        Vst::ParamValue value = 0;
+        int32 sampleOffset = 0;
+        const int32 numPoints = paramQueue->getPointCount();
+        for (int32 p = 0; p < numPoints; ++p)
+            if (paramQueue->getPoint(p, sampleOffset, value) == kResultTrue && (!hasAudio || sampleOffset <= 0))
+                values[paramQueue->getParameterId()] = value;
+    }
+    mEngine.reset(values);
+}
+
+//------------------------------------------------------------------------
+void SimplePannerProcessor::applyParameterChanges(Vst::IParameterChanges* changes, bool hasAudio)
 {
     if (!changes)
         return;
+    if (!mHasProcessedAudio)
+        startFromParameterChanges(*changes, hasAudio);
 
     const int32 numParamsChanged = changes->getParameterCount();
     for (int32 i = 0; i < numParamsChanged; i++)
@@ -139,9 +165,10 @@ static bool hasStereoBuffers(const Vst::AudioBusBuffers& bus)
 tresult PLUGIN_API SimplePannerProcessor::process(Vst::ProcessData& data)
 {
     applyLoadedState();
-    applyParameterChanges(data.inputParameterChanges);
+    const bool hasAudio = data.numOutputs > 0 && data.numSamples > 0;
+    applyParameterChanges(data.inputParameterChanges, hasAudio);
 
-    if (data.numOutputs == 0 || data.numSamples <= 0)
+    if (!hasAudio)
         return kResultOk;
     mHasProcessedAudio = true;
 

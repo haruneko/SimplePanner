@@ -96,10 +96,10 @@ struct Host
             EXPECT_TRUE(in.readDouble(v));
         return s;
     }
-    void param(ParamID id, double value)
+    void param(ParamID id, double value, int32 offset = 0)
     {
         int32 index = 0;
-        changes.addParameterData(id, index)->addPoint(0, value, index);
+        changes.addParameterData(id, index)->addPoint(offset, value, index);
     }
     Stereo process(Stereo in, bool hasInput = true)
     {
@@ -220,6 +220,67 @@ TEST(ProcessorAudio, StateLoadedBeforeFirstBlock_SoundsFromTheFirstSample)
         const Stereo out = h.process(constant(512, 1.0f, 1.0f));
         EXPECT_EQ(firstNonZero(out.left), -1) << isRestarted;
         EXPECT_EQ(firstNonZero(out.right), -1) << isRestarted;
+    }
+}
+
+// パラメータの変化として届いた値も、最初の音より前なら同じ
+TEST(ProcessorAudio, ParameterSentBeforeFirstSound_SoundsFromTheFirstSample)
+{
+    for (bool isFlushed : {false, true}) // 長さ 0 の呼び出しで届くか、最初のブロックの頭で届くか
+        for (bool isRestarted : {false, true})
+        {
+            Host h;
+            h.activate();
+            h.processor->setProcessing(true);
+            if (isRestarted)
+            {
+                h.process(constant(512, 1.0f, 1.0f));
+                h.processor->setProcessing(false);
+                h.processor->setProcessing(true);
+            }
+            h.param(kParamMasterGain, 0.0);
+            if (isFlushed)
+                h.process(constant(0, 0, 0));
+            const Stereo out = h.process(constant(512, 1.0f, 1.0f));
+            EXPECT_EQ(firstNonZero(out.left), -1) << isFlushed << isRestarted;
+            EXPECT_EQ(firstNonZero(out.right), -1) << isFlushed << isRestarted;
+            EXPECT_EQ(h.save()[kParamMasterGain], 0.0);
+        }
+}
+
+// 最初のブロックに続きの点があれば、頭の値で始めて、そこからなめらかにつなぐ
+TEST(ProcessorAudio, FirstBlock_StartsFromThePointAtItsHead)
+{
+    Host h;
+    h.activate();
+    h.param(kParamMasterGain, 0.0);
+    h.param(kParamMasterGain, dbToNormalized(0.0f), 256);
+    h.param(kParamRightGain, 0.0, 256); // 頭に点が無ければ、元の値から始める
+    const Stereo out = h.process(constant(48000, 1.0f, 1.0f));
+    EXPECT_LT(out.left.front(), 0.01f);
+    EXPECT_EQ(out.left.back(), 1.0f);
+    EXPECT_EQ(out.right.back(), 0.0f);
+
+    Host late;
+    late.activate();
+    late.param(kParamMasterGain, 0.0, 256);
+    EXPECT_GT(late.process(constant(512, 1.0f, 1.0f)).left.front(), 0.9f);
+}
+
+// 鳴っている間の変化は、長さ 0 の呼び出しで届いてもなめらかにつなぐ
+TEST(ProcessorAudio, ParameterSentWhilePlaying_IsSmoothed)
+{
+    for (bool isFlushed : {false, true})
+    {
+        Host h;
+        h.activate();
+        h.process(constant(512, 1.0f, 1.0f));
+        h.param(kParamMasterGain, 0.0);
+        if (isFlushed)
+            h.process(constant(0, 0, 0));
+        const Stereo out = h.process(constant(48000, 1.0f, 1.0f));
+        EXPECT_GT(out.left.front(), 0.9f) << isFlushed;
+        EXPECT_EQ(out.left.back(), 0.0f) << isFlushed;
     }
 }
 
