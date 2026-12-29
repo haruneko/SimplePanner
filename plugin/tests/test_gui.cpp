@@ -270,6 +270,12 @@ void pump(int ms) {
     } while (GetTickCount64() < until);
 }
 
+// 捕まえ直しはタイマーの後に起きる。混んだ機械では遅れるので、決まった時間ではなく起きるまで待つ。
+bool isCapturedSoon(HWND window) {
+    for (const ULONGLONG until = GetTickCount64() + 2000; GetCapture() != window && GetTickCount64() < until;) pump(0);
+    return GetCapture() == window;
+}
+
 struct Picture {
     VSTGUI::SharedPointer<VSTGUI::CBitmap> bitmap;
     std::vector<uint32_t> pixels;
@@ -852,8 +858,7 @@ TEST_CASE("掴んでいる間の右ボタンは無視し、ドラッグが続く
     CHECK(s.handler.kinds(ParamId::LDelay) == "bp");
     m.move(c - CPoint(0, 60));
     CHECK(s.plain(ParamId::LDelay) == doctest::Approx(15.0));
-    pump(50);
-    CHECK((GetCapture() == w.child()));  // 窓の外へ出ても動きが届く
+    CHECK(isCapturedSoon(w.child()));  // 窓の外へ出ても動きが届く
     m.move(center(ParamId::RPan));       // ほかの部品の上を通っても、掴んだ部品だけが動く
     m.release(MK_LBUTTON, c);
     CHECK((GetCapture() == nullptr));
@@ -872,8 +877,7 @@ TEST_CASE("掴んでいる間にサイドボタンを押して離しても、ド
     m.side(WM_XBUTTONDOWN, c - CPoint(0, 20));
     m.move(c - CPoint(0, 40));
     m.side(WM_XBUTTONUP, c - CPoint(0, 40));
-    pump(30);
-    CHECK((GetCapture() == w.child()));
+    CHECK(isCapturedSoon(w.child()));
     m.move(c - CPoint(0, 80));
     CHECK(s.plain(ParamId::LDelay) == doctest::Approx(20.0));
     CHECK(s.handler.kinds(ParamId::LDelay) == "bp");
