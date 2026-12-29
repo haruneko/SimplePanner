@@ -31,6 +31,38 @@ public:
     }
 };
 
+//------------------------------------------------------------------------
+// 普通の(縦の)ホイールでも動く横のスライダー
+//------------------------------------------------------------------------
+class WheelSlider : public CSlider
+{
+public:
+    using CSlider::CSlider;
+
+    void onMouseWheelEvent(MouseWheelEvent& event) SMTG_OVERRIDE
+    {
+        // VSTGUI の横のスライダーは deltaX だけを見て、正の向きを左とする。向こうへ回したら右へ動かす
+        if (event.deltaX == 0.)
+            event.deltaX = -event.deltaY;
+        CSlider::onMouseWheelEvent(event);
+    }
+};
+
+//------------------------------------------------------------------------
+// ホイールの 1 目盛りで動く量(正規化値)
+//------------------------------------------------------------------------
+float wheelStep(Vst::ParamID tag)
+{
+    switch (tag)
+    {
+        case kParamLeftPan:
+        case kParamRightPan: return 2.0f / (ParamRange::kPanMax - ParamRange::kPanMin);
+        case kParamLeftDelay:
+        case kParamRightDelay: return 1.0f / (ParamRange::kDelayMax - ParamRange::kDelayMin);
+        default: return 1.0f / (ParamRange::kGainMax - ParamRange::kGainMin);
+    }
+}
+
 } // namespace
 
 //------------------------------------------------------------------------
@@ -197,7 +229,7 @@ bool SimplePannerEditor::createUI()
 
     // Left Pan Slider
     CRect leftPanSliderRect(40, 60, 240, 75);
-    mLeftPanSlider = new CSlider(leftPanSliderRect, this, kParamLeftPan, 40, 240, nullptr, nullptr);
+    mLeftPanSlider = new WheelSlider(leftPanSliderRect, this, kParamLeftPan, 40, 240, nullptr, nullptr);
     mLeftPanSlider->setMin(0.0f);
     mLeftPanSlider->setMax(1.0f);
     mLeftPanSlider->setDefaultValue(0.0f); // Full Left = -100
@@ -332,7 +364,7 @@ bool SimplePannerEditor::createUI()
 
     // Right Pan Slider
     CRect rightPanSliderRect(30, 60, 230, 75);
-    mRightPanSlider = new CSlider(rightPanSliderRect, this, kParamRightPan, 30, 230, nullptr, nullptr);
+    mRightPanSlider = new WheelSlider(rightPanSliderRect, this, kParamRightPan, 30, 230, nullptr, nullptr);
     mRightPanSlider->setMin(0.0f);
     mRightPanSlider->setMax(1.0f);
     mRightPanSlider->setDefaultValue(1.0f); // Full Right = +100
@@ -497,6 +529,12 @@ bool SimplePannerEditor::createUI()
 
     // Initialize Link Toggle state and title
     updateParameter(kParamLinkGain);
+
+    for (Vst::ParamID id = 0; id < kParamCount; ++id)
+    {
+        controlFor(id)->setWantsFocus(false); // DAW に向けたキーで値を変えない
+        controlFor(id)->setWheelInc(wheelStep(id));
+    }
 
     return true;
 }

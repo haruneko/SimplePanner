@@ -8,6 +8,7 @@
 #include "plugineditor.h"
 
 #include "base/source/fstreamer.h"
+#include "pluginterfaces/base/keycodes.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
@@ -464,6 +465,68 @@ TEST(GuiWindow, ShiftDrag_KnobMovesFinelyWithoutJumping)
         EXPECT_NEAR(p.get(id), 0.49, 1e-4) << id;
         m.up(c);
         EXPECT_EQ(p.handler.kinds(id), "bpe") << id;
+    }
+}
+
+// 画面をクリックすると窓がキー入力を受け取る。DAW に向けたキーで値を変えたり、飲み込んだりしない
+TEST(GuiWindow, KeysAfterClick_AreLeftToTheHost)
+{
+    Panner p;
+    Window w(p.createView());
+    HWND child = GetWindow(w.hwnd, GW_CHILD);
+    ASSERT_NE(child, nullptr);
+    for (ParameterID id : kAll)
+    {
+        // 本物のメッセージでクリックする。部品がキーの宛先になるのはこのとき
+        const CPoint c = w.at(id, 0.5, 0.5);
+        const LPARAM at = MAKELPARAM(static_cast<int>(c.x), static_cast<int>(c.y));
+        SendMessageW(child, WM_LBUTTONDOWN, MK_LBUTTON, at);
+        SendMessageW(child, WM_LBUTTONUP, 0, at);
+        const double clicked = p.get(id);
+        p.handler.edits.clear();
+        for (WPARAM key : {VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_RETURN, VK_SPACE, VK_TAB})
+        {
+            SendMessageW(child, WM_KEYDOWN, key, 1);
+            SendMessageW(child, WM_KEYUP, key, 1);
+        }
+        for (int16 key : {KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_RETURN, KEY_SPACE, KEY_TAB})
+        {
+            EXPECT_NE(w.view->onKeyDown(0, key, 0), kResultTrue) << id << " " << key;
+            EXPECT_NE(w.view->onKeyUp(0, key, 0), kResultTrue) << id << " " << key;
+        }
+        EXPECT_EQ(p.get(id), clicked) << id;
+        EXPECT_TRUE(p.handler.edits.empty()) << id;
+    }
+}
+
+TEST(GuiWindow, Wheel_MovesOneUnitPerNotch)
+{
+    struct Row
+    {
+        ParameterID id;
+        double range, step; // 範囲の幅と、1 目盛りで動く量(パン、dB、ms)
+    };
+    for (const Row& row : {Row{kParamLeftPan, 200, 2}, Row{kParamRightPan, 200, 2}, Row{kParamLeftGain, 66, 1},
+                           Row{kParamRightGain, 66, 1}, Row{kParamMasterGain, 66, 1}, Row{kParamLeftDelay, 100, 1},
+                           Row{kParamRightDelay, 100, 1}})
+    {
+        Panner p;
+        p.set(row.id, 0.5);
+        Window w(p.createView());
+        Mouse m{w.frame()};
+        const CPoint c = w.at(row.id, 0.5, 0.5);
+        const auto moved = [&] { return (p.get(row.id) - 0.5) * row.range; };
+        m.wheel(c, 1);
+        EXPECT_NEAR(moved(), row.step, 1e-4) << row.id;
+        m.wheel(c, -2);
+        EXPECT_NEAR(moved(), -row.step, 1e-4) << row.id;
+        m.wheel(c, 1);
+        EXPECT_NEAR(moved(), 0, 1e-4) << row.id;
+        m.modifiers.add(VSTGUI::ModifierKey::Shift);
+        m.wheel(c, 1);
+        EXPECT_NEAR(moved(), row.step / 10, 1e-4) << row.id;
+        runMessages(800);
+        EXPECT_EQ(p.handler.kinds(row.id), "bpe") << row.id;
     }
 }
 
