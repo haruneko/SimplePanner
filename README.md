@@ -21,14 +21,14 @@ SimplePanner is a free, open source (MIT) VST3 effect for 64-bit Windows. It set
 - **Settings:** for each channel, Gain (silence to +6 dB), Pan (L100 to R100) and Delay (0 to 50 ms). With the default settings the sound is unchanged.
 - **Controls:** drag or use the wheel to change a value (hold Shift for fine steps), double-click to reset, right-click to type a value.
 - **Mono tracks:** both rows receive the same sound.
-- **Tested in:** this version has not been tested in any DAW yet.
+- **Tested in:** ABILITY 6.
 
 The software is provided as-is. If you find a bug, tell me and I might fix it, but getting an AI such as Claude and having it fix the source code is probably the surer way.
 
 ## 動作環境
 
 - 64bit の Windows
-- VST3 に対応した 64bit の DAW(この版の DAW での動作確認はまだです)
+- VST3 に対応した 64bit の DAW(ABILITY 6 で動作を確認しています)
 
 ## v1.0.0 を入れている方へ
 
