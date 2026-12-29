@@ -1,0 +1,1048 @@
+#define NOMINMAX
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "doctest.h"
+#include "gui/layout_generated.h"
+#include "gui/views.h"
+#include "ids.h"
+#include "plugin.h"
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
+#include "pluginterfaces/vst/ivstcontextmenu.h"
+#include "public.sdk/source/vst/hosting/hostclasses.h"
+#include "public.sdk/source/vst/hosting/module.h"
+#include "vstgui/lib/cbitmap.h"
+#include "vstgui/lib/cframe.h"
+#include "vstgui/lib/coffscreencontext.h"
+#include "vstgui/lib/events.h"
+#include "vstgui/lib/platform/platformfactory.h"
+#include "vstgui/plugin-bindings/vst3editor.h"
+
+namespace vst = Steinberg::Vst;
+namespace layout = spn::gui::layout;
+using spn::ParamId;
+using Steinberg::int32;
+using Steinberg::IPlugView;
+using Steinberg::IPtr;
+using Steinberg::kResultOk;
+using Steinberg::kResultTrue;
+using Steinberg::owned;
+using Steinberg::tresult;
+using Steinberg::TUID;
+using Steinberg::uint32;
+using VSTGUI::CPoint;
+using VSTGUI::CRect;
+
+namespace {
+
+vst::ParamID tag(ParamId id) { return static_cast<vst::ParamID>(id); }
+double norm(ParamId id, double plain) { return spn::plainToNormalized(id, plain); }
+
+// ホストへの通知の記録。
+struct Edit {
+    char kind;  // b = 開始、p = 変更、e = 終了
+    vst::ParamID id;
+    double value;
+};
+
+struct Handler : vst::IComponentHandler, vst::IComponentHandler3 {
+    std::vector<Edit> edits;
+    int menus = 0;  // ホストのメニューを求められた回数
+    virtual ~Handler() = default;
+    tresult PLUGIN_API beginEdit(vst::ParamID id) override {
+        edits.push_back({'b', id, 0});
+        return kResultOk;
+    }
+    tresult PLUGIN_API performEdit(vst::ParamID id, vst::ParamValue v) override {
+        edits.push_back({'p', id, v});
+        return kResultOk;
+    }
+    tresult PLUGIN_API endEdit(vst::ParamID id) override {
+        edits.push_back({'e', id, 0});
+        return kResultOk;
+    }
+    tresult PLUGIN_API restartComponent(int32) override { return kResultOk; }
+    vst::IContextMenu* PLUGIN_API createContextMenu(IPlugView*, const vst::ParamID*) override {
+        ++menus;
+        return nullptr;
+    }
+    tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override {
+        QUERY_INTERFACE(iid, obj, vst::IComponentHandler3::iid, vst::IComponentHandler3)
+        *obj = nullptr;
+        return Steinberg::kNoInterface;
+    }
+    uint32 PLUGIN_API addRef() override { return 1; }
+    uint32 PLUGIN_API release() override { return 1; }
+
+    // 種類だけを並べた文字列。続く変更は 1 つにまとめる。id 以外の通知があれば ? を入れる。
+    std::string kinds(ParamId id) const {
+        std::string s;
+        for (const Edit& e : edits) {
+            if (e.id != tag(id)) s += '?';
+            else if (e.kind != 'p' || s.empty() || s.back() != 'p') s += e.kind;
+        }
+        return s;
+    }
+};
+
+// 見えない親の窓と、そこに開いた画面。
+struct Window : Steinberg::IPlugFrame {
+    static constexpr int kFar = -30000;  // 表示しても見えない所
+    bool isLate = false;  // resizeView を受けるだけで、窓は後から変えるホストの真似
+    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, kFar, kFar,
+                                600, 368, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    IPtr<IPlugView> view;
+
+    explicit Window(IPlugView* v, double scale = 0) : view(owned(v)) {
+        REQUIRE((hwnd != nullptr));
+        REQUIRE(view);
+        view->setFrame(this);
+        if (scale > 0) setScale(scale);
+        REQUIRE(view->attached(hwnd, Steinberg::kPlatformTypeHWND) == kResultTrue);
+    }
+    virtual ~Window() { close(); }
+    void close() {
+        if (!view) return;
+        view->setFrame(nullptr);
+        CHECK(view->removed() == kResultTrue);
+        view = nullptr;
+        DestroyWindow(hwnd);
+    }
+    void setScale(double scale) {
+        Steinberg::FUnknownPtr<Steinberg::IPlugViewContentScaleSupport> support(view);
+        REQUIRE(support);
+        CHECK(support->setContentScaleFactor(static_cast<float>(scale)) == kResultTrue);
+    }
+    // VSTGUI の窓。OS からのメッセージはここに来る。
+    HWND child() const { return GetWindow(hwnd, GW_CHILD); }
+    // 描き直しの印は、表示している窓にしか付かない。
+    void show() {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        UpdateWindow(child());
+        REQUIRE(IsWindowVisible(child()));
+    }
+    void resize(int width, int height) {
+        SetWindowPos(hwnd, nullptr, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    std::pair<int, int> size() const {
+        Steinberg::ViewRect r;
+        REQUIRE(view->getSize(&r) == kResultTrue);
+        return {r.getWidth(), r.getHeight()};
+    }
+    VSTGUI::CFrame& frame() const {
+        auto* editor = dynamic_cast<VSTGUI::VST3Editor*>(view.get());
+        REQUIRE((editor != nullptr));
+        REQUIRE((editor->getFrame() != nullptr));
+        return *editor->getFrame();
+    }
+
+    tresult PLUGIN_API resizeView(IPlugView* v, Steinberg::ViewRect* r) override {
+        if (isLate) return kResultTrue;
+        resize(r->getWidth(), r->getHeight());
+        return v->onSize(r);
+    }
+    tresult PLUGIN_API queryInterface(const TUID, void**) override { return Steinberg::kNoInterface; }
+    uint32 PLUGIN_API addRef() override { return 1; }
+    uint32 PLUGIN_API release() override { return 1; }
+};
+
+struct Owner {
+    Handler handler;
+    IPtr<spn::Plugin> plugin = owned(new spn::Plugin);
+    Owner() {
+        REQUIRE(plugin->initialize(nullptr) == kResultOk);
+        plugin->setComponentHandler(&handler);
+    }
+    ~Owner() {
+        plugin->setComponentHandler(nullptr);
+        plugin->terminate();
+        CHECK(plugin->addRef() == 2);  // 画面が参照を残していない
+        plugin->release();
+    }
+    IPlugView* createView() { return plugin->createView(vst::ViewType::kEditor); }
+    double get(ParamId id) { return plugin->getParamNormalized(tag(id)); }
+    double plain(ParamId id) { return spn::normalizedToPlain(id, get(id)); }
+    std::string text(ParamId id) { return spn::plainToText(id, plain(id)); }
+    void set(ParamId id, double plain) { plugin->setParamNormalized(tag(id), norm(id, plain)); }
+};
+
+VSTGUI::CControl& control(const Window& w, ParamId id) {
+    VSTGUI::CControl* found = nullptr;
+    auto* root = w.frame().getView(0)->asViewContainer();
+    REQUIRE((root != nullptr));
+    root->forEachChild([&](VSTGUI::CView* v) {
+        auto* c = dynamic_cast<VSTGUI::CControl*>(v);
+        if (c && c->getTag() == static_cast<int32>(tag(id))) {
+            CHECK((found == nullptr));
+            found = c;
+        }
+    });
+    REQUIRE((found != nullptr));
+    return *found;
+}
+
+// 絵の原本での位置(拡大前の座標)。
+CPoint center(ParamId id) {
+    const int p = static_cast<int>(id);
+    const auto of = [](const auto& i) { return CPoint(i.x + i.w / 2, i.y + i.h / 2); };
+    for (const auto& i : layout::kKnob) if (i.param == p) return of(i);
+    for (const auto& i : layout::kPan) if (i.param == p) return of(i);
+    FAIL("部品が無い");
+    return {};
+}
+
+struct Mouse {
+    VSTGUI::CFrame& frame;
+    double scale = 1.0;
+    VSTGUI::Modifiers modifiers{};
+
+    template <class E>
+    void send(E& e, CPoint at) {
+        e.mousePosition = CPoint(at.x * scale, at.y * scale);
+        e.modifiers = modifiers;
+        frame.dispatchEvent(e);
+    }
+    bool down(CPoint at, uint32_t clicks = 1, VSTGUI::MouseButton b = VSTGUI::MouseButton::Left) {
+        VSTGUI::MouseDownEvent e({}, b);
+        e.clickCount = clicks;
+        send(e, at);
+        return e.consumed;
+    }
+    void move(CPoint at, VSTGUI::MouseButton b = VSTGUI::MouseButton::Left) {
+        VSTGUI::MouseMoveEvent e({}, b);
+        send(e, at);
+    }
+    void up(CPoint at) {
+        VSTGUI::MouseUpEvent e({}, VSTGUI::MouseButton::Left);
+        send(e, at);
+    }
+    void wheel(CPoint at, double y, double x = 0) {
+        VSTGUI::MouseWheelEvent e;
+        e.deltaY = y;
+        e.deltaX = x;
+        send(e, at);
+    }
+    void shift(bool isDown) {
+        if (isDown) modifiers.add(VSTGUI::ModifierKey::Shift);
+        else modifiers.remove(VSTGUI::ModifierKey::Shift);
+    }
+};
+
+// 溜まった遅延更新とタイマーを流す。
+void pump(int ms) {
+    const ULONGLONG until = GetTickCount64() + static_cast<ULONGLONG>(ms);
+    do {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        Sleep(5);
+    } while (GetTickCount64() < until);
+}
+
+struct Picture {
+    VSTGUI::SharedPointer<VSTGUI::CBitmap> bitmap;
+    std::vector<uint32_t> pixels;
+    int width = 0;
+
+    uint32_t at(double x, double y, double scale = 1) const {
+        const auto index = static_cast<std::size_t>(static_cast<int>(y * scale) * width +
+                                                    static_cast<int>(x * scale));
+        return pixels.at(index);
+    }
+    void save(const std::string& path) const {
+        const auto png = VSTGUI::getPlatformFactory().createBitmapMemoryPNGRepresentation(
+            bitmap->getPlatformBitmap());
+        std::ofstream(path, std::ios::binary)
+            .write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    }
+};
+
+uint32_t rgb(layout::Color c) {
+    return (static_cast<uint32_t>(c.r) << 16) | (static_cast<uint32_t>(c.g) << 8) | c.b;
+}
+
+Picture paint(CPoint size, const std::function<void(VSTGUI::CDrawContext&)>& draw) {
+    Picture p;
+    p.bitmap = VSTGUI::renderBitmapOffscreen(size, 1.0, draw);
+    REQUIRE((p.bitmap != nullptr));
+    auto access = VSTGUI::owned(VSTGUI::CBitmapPixelAccess::create(p.bitmap, false));
+    REQUIRE((access != nullptr));
+    p.width = static_cast<int>(access->getBitmapWidth());
+    bool isOpaque = true;
+    for (uint32_t y = 0; y < access->getBitmapHeight(); ++y) {
+        for (uint32_t x = 0; x < access->getBitmapWidth(); ++x) {
+            VSTGUI::CColor c;
+            access->setPosition(x, y);
+            access->getColor(c);
+            isOpaque = isOpaque && c.alpha == 255;
+            p.pixels.push_back(rgb({c.red, c.green, c.blue}));
+        }
+    }
+    CHECK(isOpaque);  // 塗り残しが無い
+    return p;
+}
+
+Picture screenshot(const Window& w) {
+    VSTGUI::CFrame& frame = w.frame();
+    const CRect all(CPoint(0, 0), frame.getViewSize().getSize());
+    return paint(all.getSize(), [&](VSTGUI::CDrawContext& c) { frame.drawRect(&c, all); });
+}
+
+// 比較画像の 2 つ目の状態。mock.html の撮影と同じ値。
+using State = std::map<ParamId, double>;
+const State kMoved{{ParamId::LGain, -6}, {ParamId::LPan, -30}, {ParamId::LDelay, 12.5},
+                   {ParamId::RGain, -60}, {ParamId::RPan, 0}, {ParamId::RDelay, 37}};
+
+void setAll(Owner& o, const State& state) {
+    for (const auto& [id, plain] : state) o.set(id, plain);
+}
+
+std::size_t differences(const Picture& a, const Picture& b) {
+    REQUIRE(a.pixels.size() == b.pixels.size());
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < a.pixels.size(); ++i) n += a.pixels[i] != b.pixels[i];
+    return n;
+}
+
+// OS からのマウスのメッセージ。どのボタンが押されているかも、OS と同じように持つ。
+struct RawMouse {
+    HWND hwnd;
+    double scale = 1.0;
+    WPARAM held = 0;
+
+    ~RawMouse() {
+        held = 0;
+        sync();
+    }
+    void sync() const {
+        BYTE keys[256];
+        GetKeyboardState(keys);
+        keys[VK_LBUTTON] = held & MK_LBUTTON ? 0x80 : 0;
+        keys[VK_RBUTTON] = held & MK_RBUTTON ? 0x80 : 0;
+        SetKeyboardState(keys);
+    }
+    void send(UINT message, CPoint at) const {
+        sync();
+        SendMessageW(hwnd, message, held, MAKELPARAM(static_cast<int>(at.x * scale), static_cast<int>(at.y * scale)));
+    }
+    void move(CPoint at) const { send(WM_MOUSEMOVE, at); }
+    void press(WPARAM button, CPoint at) {
+        held |= button;
+        send(button == MK_LBUTTON ? WM_LBUTTONDOWN : WM_RBUTTONDOWN, at);
+    }
+    void release(WPARAM button, CPoint at) {
+        held &= ~button;
+        send(button == MK_LBUTTON ? WM_LBUTTONUP : WM_RBUTTONUP, at);
+    }
+    void wheel(UINT message, int amount, CPoint at) const {
+        POINT p{static_cast<int>(at.x * scale), static_cast<int>(at.y * scale)};
+        ClientToScreen(hwnd, &p);
+        SendMessageW(hwnd, message, MAKEWPARAM(held, amount), MAKELPARAM(p.x, p.y));
+    }
+};
+
+// 窓に、描き直しの印が付いている範囲。
+CRect dirtyArea(const Window& w) {
+    RECT r{};
+    GetUpdateRect(w.child(), &r, FALSE);
+    return CRect(r.left, r.top, r.right, r.bottom);
+}
+bool isAllDirty(const Window& w) {
+    return dirtyArea(w) == CRect(CPoint(0, 0), CPoint(w.size().first, w.size().second));
+}
+
+// 描かずにタイマーだけを進め、その間に全体の描き直しが求められた回数を返す。
+int countRedraws(const Window& w, int ms) {
+    int count = 0;
+    const ULONGLONG until = GetTickCount64() + static_cast<ULONGLONG>(ms);
+    do {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, WM_TIMER, WM_TIMER, PM_REMOVE)) {
+            DispatchMessageW(&msg);
+            if (isAllDirty(w)) ++count;
+            ValidateRect(w.child(), nullptr);
+        }
+        Sleep(2);
+    } while (GetTickCount64() < until);
+    return count;
+}
+
+const CPoint kNowhere(300, 62);  // 部品の無い所
+
+}  // namespace
+
+TEST_CASE("画面: 開くと原本の大きさで、6 個の部品がパラメータに結び付く") {
+    Owner s;
+    CHECK((s.plugin->createView("other") == nullptr));
+    setAll(s, kMoved);
+    Window w(s.createView());
+    CHECK(w.size() == std::pair<int, int>(600, 368));
+    int parts = 0;
+    w.frame().getView(0)->asViewContainer()->forEachChild(
+        [&](VSTGUI::CView* v) { parts += dynamic_cast<spn::gui::PartView*>(v) != nullptr; });
+    CHECK(parts == 6);
+    for (const auto& [id, plain] : kMoved) {
+        CAPTURE(tag(id));
+        CHECK(control(w, id).getValueNormalized() == doctest::Approx(norm(id, plain)));
+    }
+    pump(60);
+    CHECK(s.handler.edits.empty());  // 開いただけでは何も書き込まない
+}
+
+TEST_CASE("画面: ホストが問い合わせた位置のパラメータを答える。名前と値の表示も部品のうち") {
+    Owner s;
+    Window w(s.createView());
+    Steinberg::FUnknownPtr<vst::IParameterFinder> finder(w.view);
+    REQUIRE(finder);
+    vst::ParamID found = 0;
+    for (const auto& i : layout::kEntryRect) {
+        CAPTURE(i.param);
+        const CPoint c = center(static_cast<ParamId>(i.param));
+        for (const CPoint& at : {c, CPoint(i.x + i.w / 2, i.y - 8), CPoint(i.x + i.w / 2, i.y + i.h - 2)}) {
+            CHECK(finder->findParameter(static_cast<int32>(at.x), static_cast<int32>(at.y), found) == kResultTrue);
+            CHECK(found == static_cast<vst::ParamID>(i.param));
+        }
+    }
+    CHECK(finder->findParameter(static_cast<int32>(kNowhere.x), static_cast<int32>(kNowhere.y), found) != kResultTrue);
+}
+
+TEST_CASE("つまみ: 縦ドラッグと Shift で変わり、開始・変更・終了が伝わる") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const CPoint c = center(ParamId::LDelay);
+    CHECK(m.down(c));
+    CHECK(s.handler.edits.empty());
+    m.move(c - CPoint(0, 50));
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(12.5));
+    m.shift(true);
+    m.move(c - CPoint(0, 50));  // 押した瞬間には動かない
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(12.5));
+    m.move(c - CPoint(0, 90));
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(13.5));
+    m.move(c + CPoint(30, -80));  // 横の動きは関係ない
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(13.25));
+    m.shift(false);
+    m.move(c + CPoint(30, -80));  // 離した瞬間にも動かない
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(13.25));
+    m.up(c);
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    CHECK(s.handler.edits[s.handler.edits.size() - 2].value == s.get(ParamId::LDelay));
+    m.move(c - CPoint(0, 200));  // 離した後は動かない
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(13.25));
+}
+
+TEST_CASE("Pan: つまみが指と同じだけ動き、段の値だけを送る") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const auto& i = layout::kPan[0];
+    const CPoint at(i.x + i.thumb / 2, i.y + i.h / 2);
+    m.down(at);
+    for (int x = 1; x <= 108; ++x) m.move(at + CPoint(x, 0));  // 動ける幅 216 px の半分
+    CHECK(s.plain(ParamId::LPan) == 0.0);
+    m.move(at + CPoint(108 + 54, 40));  // 縦の動きは関係ない
+    CHECK(s.plain(ParamId::LPan) == 50.0);
+    m.shift(true);
+    m.move(at + CPoint(108 + 54 + 54, 40));
+    CHECK(s.plain(ParamId::LPan) == 55.0);
+    m.up(at);
+    CHECK(s.handler.kinds(ParamId::LPan) == "bpe");
+    for (const Edit& e : s.handler.edits)
+        if (e.kind == 'p') CHECK(e.value * 200 == doctest::Approx(std::round(e.value * 200)).epsilon(1e-6));
+}
+
+TEST_CASE("押して離すだけでは、値も通知も動かない。Pan の溝を押しても飛ばない") {
+    Owner s;
+    setAll(s, kMoved);
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    for (const auto& [id, plain] : kMoved) {
+        for (double dx : {-20.0, 0.0, 20.0}) {
+            const CPoint at = center(id) + CPoint(dx, 5);
+            CHECK(m.down(at));
+            m.move(at);
+            m.up(at);
+        }
+        CHECK(s.plain(id) == doctest::Approx(plain));
+    }
+    CHECK(s.handler.edits.empty());
+}
+
+TEST_CASE("Pan: 1 段に満たない動きでは、どの段から始めても何も伝えない") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const CPoint c = center(ParamId::LPan);
+    for (int pan = -100; pan <= 100; ++pan) {
+        s.set(ParamId::LPan, pan);
+        m.down(c);
+        m.move(c + CPoint(.3, 0));
+        m.up(c);
+    }
+    CHECK(s.handler.edits.empty());
+    // 自分で動かした後の段からでも同じ
+    m.down(c);
+    for (int x = 0; x >= -216; --x) {
+        m.move(c + CPoint(x, 0));
+        const std::size_t before = s.handler.edits.size();
+        m.move(c + CPoint(x, 5));
+        CHECK(s.handler.edits.size() == before);
+    }
+    m.up(c);
+}
+
+TEST_CASE("端より先まで引いた分を覚え、同じだけ戻すまで値が動かない") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    SUBCASE("Pan") {
+        s.set(ParamId::LPan, 50);
+        const CPoint c = center(ParamId::LPan);
+        m.down(c);
+        m.move(c + CPoint(54 + 100, 0));
+        CHECK(s.plain(ParamId::LPan) == 100.0);
+        m.move(c + CPoint(54, 0));
+        CHECK(s.plain(ParamId::LPan) == 100.0);
+        m.move(c);
+        CHECK(s.plain(ParamId::LPan) == 50.0);
+    }
+    SUBCASE("つまみの下の端") {
+        s.set(ParamId::RDelay, 10);
+        const CPoint c = center(ParamId::RDelay);
+        m.down(c);
+        m.move(c + CPoint(0, 300));
+        CHECK(s.plain(ParamId::RDelay) == 0.0);
+        m.move(c + CPoint(0, 41));  // 10 ms は 40 px
+        CHECK(s.plain(ParamId::RDelay) == 0.0);
+        m.move(c);
+        CHECK(s.plain(ParamId::RDelay) == doctest::Approx(10.0));
+    }
+    SUBCASE("Shift を押したままでも、端より先は普通の量。範囲に戻ったら 1/10") {
+        s.set(ParamId::RDelay, 50);
+        const CPoint c = center(ParamId::RDelay);
+        m.shift(true);
+        m.down(c);
+        m.move(c - CPoint(0, 50));
+        m.move(c);
+        CHECK(s.plain(ParamId::RDelay) == 50.0);
+        m.move(c + CPoint(0, 40));
+        CHECK(s.plain(ParamId::RDelay) == doctest::Approx(49.0));
+        m.move(c - CPoint(0, 50));  // 1 回で端を越える
+        m.move(c + CPoint(0, 40));  // 1 回で範囲へ戻る
+        CHECK(s.plain(ParamId::RDelay) == doctest::Approx(49.0));
+    }
+    SUBCASE("Shift を途中で押しても離しても、同じ px で端に戻る") {
+        s.set(ParamId::LDelay, 50);
+        const CPoint c = center(ParamId::LDelay);
+        for (bool isFirst : {true, false}) {
+            m.shift(isFirst);
+            m.down(c);
+            m.move(c - CPoint(0, 50));
+            m.shift(!isFirst);
+            m.move(c);
+            CHECK(s.plain(ParamId::LDelay) == 50.0);
+            m.shift(false);
+            m.move(c + CPoint(0, 20));
+            CHECK(s.plain(ParamId::LDelay) == doctest::Approx(45.0));
+            m.move(c);
+            m.up(c);
+        }
+    }
+}
+
+TEST_CASE("ボタンの離れを見逃しても、次の動きか次の押下で終わる") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const CPoint c = center(ParamId::LDelay);
+    m.down(c);
+    m.move(c - CPoint(0, 100));
+    m.move(c, VSTGUI::MouseButton::None);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(25.0));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    m.down(c);
+    m.move(c - CPoint(0, 20));
+    m.down(c);
+    m.move(c - CPoint(0, 20));
+    m.up(c);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(35.0));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpebpebpe");
+}
+
+TEST_CASE("ダブルクリックで、6 つとも初期値に戻る") {
+    Owner s;
+    setAll(s, State{{ParamId::LGain, -6}, {ParamId::LPan, 30}, {ParamId::LDelay, 9},
+                   {ParamId::RGain, 3}, {ParamId::RPan, 0}, {ParamId::RDelay, 50}});
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    for (const auto& p : spn::paramTable()) {
+        CAPTURE(p.name);
+        s.handler.edits.clear();
+        m.down(center(p.id));
+        m.up(center(p.id));
+        CHECK(m.down(center(p.id), 2));
+        m.move(center(p.id) + CPoint(20, 20));  // 2 回目を押したまま動かしても、初期値のまま
+        m.up(center(p.id));
+        CHECK(s.plain(p.id) == doctest::Approx(p.defaultPlain).epsilon(1e-6));
+        CHECK(s.text(p.id) == spn::plainToText(p.id, p.defaultPlain));
+        CHECK(s.handler.kinds(p.id) == "bpe");
+    }
+}
+
+TEST_CASE("ホイール: 1 刻みの量。しばらくすると操作が終わる") {
+    struct Row {
+        ParamId id;
+        double start, normal, fine;
+    };
+    Owner s;
+    Window w(s.createView());
+    for (const Row& r : {Row{ParamId::LGain, -10, .5, .1}, Row{ParamId::LPan, 0, 5, 1}, Row{ParamId::LDelay, 20, 1, .1},
+                         Row{ParamId::RGain, -10, .5, .1}, Row{ParamId::RPan, 0, 5, 1}, Row{ParamId::RDelay, 20, 1, .1}}) {
+        CAPTURE(tag(r.id));
+        Mouse m{w.frame()};
+        s.set(r.id, r.start);
+        s.handler.edits.clear();
+        const auto moved = [&] { return s.plain(r.id) - r.start; };
+        const auto about = [](double v) { return doctest::Approx(v).epsilon(1e-4); };
+        m.wheel(center(r.id), 1);
+        CHECK(moved() == about(r.normal));
+        m.wheel(center(r.id), -2);
+        CHECK(moved() == about(-r.normal));
+        m.wheel(center(r.id), 1);
+        m.shift(true);
+        m.wheel(center(r.id), 1);
+        CHECK(moved() == about(r.fine));
+        m.shift(false);
+        m.wheel(center(r.id), 0, 1);  // 横は右へ回すと増える
+        CHECK(moved() == about(r.fine + r.normal));
+        m.wheel(center(r.id), 0, -1);
+        CHECK(moved() == about(r.fine));
+        CHECK(s.handler.kinds(r.id) == "bp");
+        pump(700);
+        CHECK(s.handler.kinds(r.id) == "bpe");
+    }
+}
+
+TEST_CASE("ホイール: 音量の下の端から 1 刻み、端では何も伝えない") {
+    Owner s;
+    s.set(ParamId::LGain, -60);
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    m.wheel(center(ParamId::LGain), -1);
+    CHECK(s.handler.edits.empty());
+    m.wheel(center(ParamId::LGain), 1);
+    CHECK(s.text(ParamId::LGain) == "-59.5 dB");
+}
+
+TEST_CASE("ホイール: 1 刻みに満たない分を溜める。部品から出た時と Shift が変わった時に捨てる") {
+    Owner s;
+    s.set(ParamId::LPan, 0);
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const CPoint c = center(ParamId::LPan);
+    const auto pan = [&] { return s.plain(ParamId::LPan); };
+    m.move(c, VSTGUI::MouseButton::None);
+    SUBCASE("半刻みを 2 回、2.5 刻み") {
+        m.wheel(c, .5);
+        CHECK(pan() == 0.0);
+        CHECK(s.handler.edits.empty());
+        m.wheel(c, .5);
+        CHECK(pan() == 5.0);
+        m.wheel(c, 2.5);
+        CHECK(pan() == 15.0);
+        m.wheel(c, .5);
+        CHECK(pan() == 20.0);
+    }
+    SUBCASE("0.1 刻みを 10 回でちょうど 1 刻み") {
+        for (int i = 0; i < 9; ++i) m.wheel(c, .1);
+        CHECK(pan() == 0.0);
+        m.wheel(c, .1);
+        CHECK(pan() == 5.0);
+    }
+    SUBCASE("部品から出たら捨てる") {
+        m.wheel(c, .5);
+        m.move(kNowhere, VSTGUI::MouseButton::None);
+        m.move(c, VSTGUI::MouseButton::None);
+        m.wheel(c, .5);
+        CHECK(pan() == 0.0);
+    }
+    SUBCASE("Shift が変わったら捨てる") {
+        m.wheel(c, .5);
+        m.shift(true);
+        m.wheel(c, .5);
+        CHECK(pan() == 0.0);
+        m.wheel(c, .5);
+        CHECK(pan() == 1.0);
+    }
+}
+
+TEST_CASE("OS のホイール: 縦は奥へ、横は右へ回すと増える。1 刻みは 120") {
+    Owner s;
+    s.set(ParamId::LPan, 0);
+    Window w(s.createView());
+    const RawMouse m{w.child()};
+    for (ParamId id : {ParamId::LPan, ParamId::LDelay}) {
+        const double step = id == ParamId::LPan ? 5 : 1;
+        for (UINT message : {WM_MOUSEWHEEL, WM_MOUSEHWHEEL}) {
+            const double before = s.plain(id);
+            m.wheel(message, 120, center(id));
+            CHECK(s.plain(id) == doctest::Approx(before + step));
+            m.wheel(message, 40, center(id));
+            m.wheel(message, 80, center(id));
+            CHECK(s.plain(id) == doctest::Approx(before + 2 * step));
+            m.wheel(message, -120, center(id));
+            CHECK(s.plain(id) == doctest::Approx(before + step));
+        }
+    }
+}
+
+TEST_CASE("ホイールの直後につかんでも、開始と終了が対になる") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const CPoint c = center(ParamId::LDelay);
+    m.wheel(c, 1);
+    m.down(c);
+    pump(600);
+    m.move(c - CPoint(0, 20));
+    m.up(c);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(6.0));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpebpe");
+}
+
+TEST_CASE("掴んでいる間は、どの部品の上でもホイールが効かず、溜まりにも入らない") {
+    Owner s;
+    s.set(ParamId::LPan, 0);
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const CPoint c = center(ParamId::LPan);
+    m.down(c);
+    for (ParamId id : {ParamId::LPan, ParamId::RDelay}) {
+        m.wheel(center(id), .5);
+        m.wheel(center(id), 1);
+    }
+    CHECK(s.handler.edits.empty());
+    m.up(c);
+    m.wheel(c, .5);
+    CHECK(s.plain(ParamId::LPan) == 0.0);
+    m.wheel(c, .5);
+    CHECK(s.plain(ParamId::LPan) == 5.0);
+}
+
+TEST_CASE("掴んでいる間の右ボタンは無視し、ドラッグが続く") {
+    Owner s;
+    Window w(s.createView());
+    RawMouse m{w.child()};
+    const CPoint c = center(ParamId::LDelay);
+    m.press(MK_LBUTTON, c);
+    CHECK((GetCapture() == w.child()));
+    m.move(c - CPoint(0, 20));
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(5.0));
+    m.press(MK_RBUTTON, c - CPoint(0, 20));
+    CHECK(s.handler.menus == 0);
+    m.move(c - CPoint(0, 40));
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(10.0));
+    m.release(MK_RBUTTON, c - CPoint(0, 40));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bp");
+    m.move(c - CPoint(0, 60));
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(15.0));
+    pump(50);
+    CHECK((GetCapture() == w.child()));  // 窓の外へ出ても動きが届く
+    m.move(center(ParamId::RPan));       // ほかの部品の上を通っても、掴んだ部品だけが動く
+    m.release(MK_LBUTTON, c);
+    CHECK((GetCapture() == nullptr));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    m.move(c - CPoint(0, 200));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+}
+
+TEST_CASE("右ボタンを押したまま左を離したら、そこで掴みが終わる") {
+    Owner s;
+    Window w(s.createView());
+    RawMouse m{w.child()};
+    const CPoint c = center(ParamId::LDelay);
+    m.press(MK_LBUTTON, c);
+    m.move(c - CPoint(0, 20));
+    m.press(MK_RBUTTON, c - CPoint(0, 20));
+    m.release(MK_LBUTTON, c - CPoint(0, 20));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    m.move(c - CPoint(0, 60));
+    m.release(MK_RBUTTON, c);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(5.0));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+}
+
+TEST_CASE("部品の無い所: 左は何もせず、右はホストのメニューを妨げない") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    const auto& l = layout::kSide[0];
+    for (const CPoint& at : {kNowhere, CPoint(l.x, l.y), CPoint(300, 355), CPoint(186, 130)}) CHECK_FALSE(m.down(at));
+    CHECK(s.handler.edits.empty());
+    CHECK(s.handler.menus == 0);
+#if !defined(VSTGUI_LIVE_EDITING)  // Debug では SDK の画面編集用のメニューが開き、閉じるまで戻らない
+    m.down(kNowhere, 1, VSTGUI::MouseButton::Right);
+    CHECK(s.handler.menus == 1);
+#endif
+}
+
+TEST_CASE("カーソル: 回すつまみは上下、Pan は左右。掴んでいる間は変わらない") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    // VSTGUI は窓のクラスのカーソルを変える
+    const auto is = [&](LPCWSTR name) {
+        return reinterpret_cast<HCURSOR>(GetClassLongPtrW(w.child(), GCLP_HCURSOR)) == LoadCursorW(nullptr, name);
+    };
+    const CPoint knob = center(ParamId::LGain), pan = center(ParamId::LPan);
+    m.move(knob, VSTGUI::MouseButton::None);
+    CHECK(is(IDC_SIZENS));
+    m.move(pan, VSTGUI::MouseButton::None);
+    CHECK(is(IDC_SIZEWE));
+    m.down(pan);
+    m.move(knob);
+    CHECK(is(IDC_SIZEWE));
+    m.up(knob);
+    CHECK(is(IDC_SIZENS));
+    m.move(kNowhere, VSTGUI::MouseButton::None);
+    CHECK(is(IDC_ARROW));
+}
+
+TEST_CASE("絵: 部品ごとに描いた結果が、切り取らずに全部描いたものと一致する") {
+    Owner s;
+    Window w(s.createView());
+    const State low{{ParamId::LGain, -60}, {ParamId::LPan, -100}, {ParamId::LDelay, 0},
+                    {ParamId::RGain, -60}, {ParamId::RPan, -100}, {ParamId::RDelay, 0}};
+    const State high{{ParamId::LGain, 6}, {ParamId::LPan, 100}, {ParamId::LDelay, 50},
+                     {ParamId::RGain, 6}, {ParamId::RPan, 100}, {ParamId::RDelay, 50}};
+    for (const State& state : {State{}, kMoved, low, high}) {
+        setAll(s, state);
+        const Picture expected = paint(CPoint(layout::kWidth, layout::kHeight), [&](VSTGUI::CDrawContext& c) {
+            spn::gui::drawAll(c, [&](ParamId id) { return s.get(id); });
+        });
+#if !defined(VSTGUI_LIVE_EDITING)  // Debug では SDK の画面編集用のボタンが重なる
+        CHECK(differences(screenshot(w), expected) == 0);
+#endif
+    }
+}
+
+TEST_CASE("絵: 色は生成物のとおりで、Pan のつまみは値の位置に出る") {
+    Owner s;
+    Window w(s.createView());
+    const Picture p = screenshot(w);
+    CHECK(p.at(300, 62) == rgb(layout::color::body));
+    CHECK(p.at(10, 350) == rgb(layout::color::lower));
+    CHECK(p.at(layout::kPanel[0].x + 5, layout::kPanel[0].y + 5) == rgb(layout::color::panel));
+    CHECK(p.at(center(ParamId::LGain).x - 5, center(ParamId::LGain).y + 5) == rgb(layout::color::knob));
+    // 初期状態では、左の音が左端、右の音が右端
+    const auto& l = layout::kPan[0];
+    const auto& r = layout::kPan[1];
+    CHECK(p.at(l.x + 4, l.y + 4) == rgb(layout::color::bodyLight));
+    CHECK(p.at(l.x + l.w - 4, l.y + 4) == rgb(layout::color::slot));
+    CHECK(p.at(r.x + 4, r.y + 4) == rgb(layout::color::slot));
+    CHECK(p.at(r.x + r.w - 4, r.y + 4) == rgb(layout::color::bodyLight));
+}
+
+TEST_CASE("表示倍率: 開く前でも後でも、大きさ・絵・操作の位置が追従する") {
+    Owner s;
+    for (double scale : {1.25, 1.5, 2.0}) {
+        CAPTURE(scale);
+        const std::pair<int, int> size(static_cast<int>(600 * scale), static_cast<int>(368 * scale));
+        {
+            Steinberg::IPtr<IPlugView> view = owned(s.createView());
+            Steinberg::FUnknownPtr<Steinberg::IPlugViewContentScaleSupport> support(view);
+            support->setContentScaleFactor(static_cast<float>(scale));
+            Steinberg::ViewRect r;
+            view->getSize(&r);
+            CHECK(std::pair<int, int>(r.getWidth(), r.getHeight()) == size);  // 窓を作る前に尋ねるホスト
+        }
+        Window before(s.createView(), scale);
+        Window after(s.createView());
+        after.setScale(scale);
+        for (Window* w : {&before, &after}) {
+            CHECK(w->size() == size);
+            const Picture p = screenshot(*w);
+            CHECK(p.width == size.first);
+            CHECK(p.at(10, 350, scale) == rgb(layout::color::lower));
+            s.set(ParamId::RPan, 0);
+            Mouse m{w->frame(), scale};
+            const CPoint c = center(ParamId::RPan);
+            m.down(c);
+            m.move(c + CPoint(54, 0));  // つまみが指と同じだけ動く
+            m.up(c);
+            CHECK(s.plain(ParamId::RPan) == 50.0);
+        }
+        after.setScale(1.0);
+        CHECK(after.size() == std::pair<int, int>(600, 368));
+    }
+}
+
+TEST_CASE("描き直し: 倍率を変えた直後に、新しい大きさの全体を描き直す") {
+    Owner s;
+    Window w(s.createView()), fresh(s.createView(), 1.5);
+    w.show();
+    REQUIRE(dirtyArea(w).isEmpty());
+    w.setScale(1.5);
+    CHECK(isAllDirty(w));
+    UpdateWindow(w.child());
+    CHECK(dirtyArea(w).isEmpty());
+    CHECK(differences(screenshot(w), screenshot(fresh)) == 0);
+}
+
+TEST_CASE("描き直し: ホストが後から窓を変えて onSize を呼んだ時も、全体を描き直す") {
+    Owner s;
+    Window w(s.createView()), fresh(s.createView(), 1.5);
+    w.show();
+    w.isLate = true;
+    w.setScale(1.5);
+    CHECK((dirtyArea(w) == CRect(0, 0, 600, 368)));  // 親の窓からはみ出した分には、まだ印が付かない
+    pump(200);  // 倍率の変更ぶんの描き直しは済ませておく
+    CHECK(dirtyArea(w).isEmpty());
+    w.resize(900, 552);
+    ValidateRect(w.child(), nullptr);  // 窓を広げただけでは描き直しが起きない場合
+    Steinberg::ViewRect r(0, 0, 900, 552);
+    CHECK(w.view->onSize(&r) == kResultTrue);
+    CHECK(isAllDirty(w));
+    ValidateRect(w.child(), nullptr);
+    CHECK(countRedraws(w, 300) == 1);
+    CHECK(differences(screenshot(w), screenshot(fresh)) == 0);
+}
+
+TEST_CASE("描き直し: 印を消されても、少し後にもう一度だけ描き直す") {
+    Owner s;
+    Window w(s.createView());
+    w.show();
+    w.setScale(1.5);
+    ValidateRect(w.child(), nullptr);
+    CHECK(countRedraws(w, 40) == 0);
+    w.setScale(1.25);  // 待っている間にまた変わったら、最後の変更から数え直す
+    ValidateRect(w.child(), nullptr);
+    CHECK(countRedraws(w, 400) == 1);
+
+    w.setScale(1.5);
+    w.close();  // 待っている間に閉じても落ちない
+    pump(200);
+}
+
+TEST_CASE("複数: 2 つの画面と 2 つのインスタンスが混ざらない") {
+    Owner a, b;
+    Window a1(a.createView()), a2(a.createView()), b1(b.createView());
+    Mouse{a1.frame()}.wheel(center(ParamId::LPan), 20);
+    CHECK(control(a2, ParamId::LPan).getValueNormalized() == .5f);
+    CHECK(control(b1, ParamId::LPan).getValueNormalized() == 0.0f);
+    CHECK(b.plain(ParamId::LPan) == -100.0);
+    CHECK(b.handler.edits.empty());
+    a1.close();
+    a.set(ParamId::LPan, 100);
+    CHECK(control(a2, ParamId::LPan).getValueNormalized() == 1.0f);
+}
+
+TEST_CASE("開閉: 操作の途中で閉じても、操作の終わりが伝わる") {
+    Owner s;
+    {
+        Window w(s.createView());
+        Mouse m{w.frame()};
+        m.down(center(ParamId::LDelay));
+        m.move(center(ParamId::LDelay) - CPoint(0, 20));
+    }
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    s.handler.edits.clear();
+    {
+        Window w(s.createView());
+        Mouse{w.frame()}.wheel(center(ParamId::LDelay), 1);
+    }
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    pump(600);  // 閉じた後にタイマーが動いても何も起きない
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+}
+
+TEST_CASE("開閉: 何度も開閉しても、窓や描画の資源が増えない") {
+    Owner s;
+    const auto cycle = [&] {
+        Window w(s.createView());
+        s.set(ParamId::LPan, -s.plain(ParamId::LPan));
+        screenshot(w);
+        pump(0);
+    };
+    const auto resources = [](DWORD kind) { return GetGuiResources(GetCurrentProcess(), kind); };
+    for (int i = 0; i < 5; ++i) cycle();
+    const DWORD gdi = resources(GR_GDIOBJECTS), user = resources(GR_USEROBJECTS);
+#ifdef _DEBUG
+    _CrtMemState before, after;
+    _CrtMemCheckpoint(&before);
+#endif
+    for (int i = 0; i < 50; ++i) cycle();
+#ifdef _DEBUG
+    _CrtMemCheckpoint(&after);
+    // 作業用の領域が数個増えて頭打ちになる(300 回で 6 個)。開閉ごとの漏れなら 50 個以上になる。
+    CHECK(after.lCounts[_NORMAL_BLOCK] < before.lCounts[_NORMAL_BLOCK] + 50);
+#endif
+    CHECK(resources(GR_GDIOBJECTS) <= gdi);
+    CHECK(resources(GR_USEROBJECTS) <= user);
+}
+
+// できあがったバンドルを、ホストと同じ手順で読み込む。
+TEST_CASE("バンドル: Contents/Resources の uidesc で画面が開き、何度開閉しても落ちない") {
+    std::string error;
+    const auto module = VST3::Hosting::Module::create(SPN_BUNDLE, error);
+    CAPTURE(error);
+    const bool isLoaded = module != nullptr;
+    REQUIRE(isLoaded);
+    const auto uid = VST3::UID::fromTUID(spn::kPluginUid.toTUID());
+    vst::HostApplication host;
+    std::vector<IPtr<vst::IComponent>> components;
+    for (int i = 0; i < 2; ++i) {
+        components.push_back(module->getFactory().createInstance<vst::IComponent>(uid));
+        REQUIRE(components.back());
+        REQUIRE(components.back()->initialize(&host) == kResultOk);
+    }
+    for (int i = 0; i < 20; ++i) {
+        std::vector<std::unique_ptr<Window>> windows;
+        for (const auto& c : components) {
+            Steinberg::FUnknownPtr<vst::IEditController> controller(c);
+            REQUIRE(controller);
+            windows.push_back(std::make_unique<Window>(controller->createView(vst::ViewType::kEditor), i % 2 ? 1.5 : 0));
+            CHECK(windows.back()->size().first == (i % 2 ? 900 : 600));
+            CHECK((GetWindow(windows.back()->hwnd, GW_CHILD) != nullptr));
+        }
+        pump(0);
+    }
+    for (const auto& c : components) c->terminate();
+    components.clear();
+}
+
+// SPN_GUI_SHOTS にフォルダーを渡した時だけ、mock と比べるための PNG を書く。
+// WSL からは WSLENV=SPN_GUI_SHOTS/p を付け、Windows から見えるフォルダーを渡す。
+TEST_CASE("PNG: 撮影") {
+    char* folder = nullptr;
+    std::size_t length = 0;
+    _dupenv_s(&folder, &length, "SPN_GUI_SHOTS");
+    const std::unique_ptr<char, decltype(&std::free)> guard(folder, &std::free);
+    if (!folder) return;
+    Owner s;
+    Window w(s.createView());
+    const auto shoot = [&](const std::string& state) {
+        for (int percent : {100, 150, 200}) {
+            w.setScale(percent / 100.0);
+            screenshot(w).save(std::string(folder) + "/plugin-" + state + "-" + std::to_string(percent) + ".png");
+        }
+    };
+    shoot("default");
+    setAll(s, kMoved);
+    shoot("moved");
+}
