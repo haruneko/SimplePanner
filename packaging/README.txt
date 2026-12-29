@@ -73,7 +73,7 @@ Requirements: 64-bit Windows and a 64-bit DAW that supports VST3.
 
 If you have v1.0.0: this is a different plug-in, rebuilt from scratch
 under the same name. Installing it to the same place replaces v1.0.0, and
-songs that use v1.0.0 cannot be opened with this version.
+projects that use v1.0.0 will not work with this version.
 
 Install:
 1. Close your DAW.

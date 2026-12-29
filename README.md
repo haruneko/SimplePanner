@@ -7,6 +7,8 @@
 
 ![SimplePanner の画面](docs/images/screen.png)
 
+**説明書: https://shurabap.channel/w/simplepanner/**
+
 このソフトウェアは As-Is で提供されるものです。不具合などがあったら言ってくれたら直すかもしれませんが、
 Claude などの AI を買ってソースコードからお直しいただいた方が確実かと思われます。
 
@@ -14,13 +16,13 @@ AI に直してもらうときは、先に [docs/CONCEPT.md](docs/CONCEPT.md) �
 
 ## English
 
-SimplePanner is a free, open source (MIT) VST3 effect for 64-bit Windows. It sets the volume, pan and short delay of the left and right channels separately, so effects such as the Haas effect take a single knob.
+SimplePanner is a free, open source (MIT) VST3 effect for 64-bit Windows. It sets the volume, pan and short delay of the left and right channels separately, so you can create the Haas effect by turning a single knob.
 
-- **If you have v1.0.0:** this is a different plug-in, rebuilt from scratch under the same name. Installing it to the same place replaces v1.0.0, and songs that use v1.0.0 cannot be opened with this version.
-- **Install:** download the zip from [Releases](https://github.com/haruneko/SimplePanner/releases), close your DAW, delete any older `SimplePanner.vst3`, and copy the whole `SimplePanner.vst3` folder to `C:\Program Files\Common Files\VST3\`.
+- **If you have v1.0.0:** this is a different plug-in, rebuilt from scratch under the same name. Installing it to the same place replaces v1.0.0, and projects that use v1.0.0 will not work with this version.
+- **Install:** download the zip from [Releases](https://github.com/haruneko/SimplePanner/releases) and extract it, close your DAW, delete any older `SimplePanner.vst3`, and copy the whole `SimplePanner.vst3` folder to `C:\Program Files\Common Files\VST3\`.
 - **Settings:** for each channel, Gain (silence to +6 dB), Pan (L100 to R100) and Delay (0 to 50 ms). With the default settings the sound is unchanged.
-- **Controls:** drag or use the wheel to change a value (hold Shift for fine steps), double-click to reset, right-click to type a value.
-- **Mono tracks:** both rows receive the same sound.
+- **Controls:** drag or use the mouse wheel to change a value (hold Shift for fine adjustment), double-click to reset, right-click to type a value.
+- **Mono tracks:** the upper row (left channel) and the lower row (right channel) receive the same sound.
 - **Tested in:** ABILITY 6.
 
 The software is provided as-is. If you find a bug, tell me and I might fix it, but getting an AI such as Claude and having it fix the source code is probably the surer way.

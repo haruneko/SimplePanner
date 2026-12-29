@@ -60,7 +60,7 @@ says() { # says <ファイル> <文字列...>  全部含むことを確かめる
 for doc in "$tmp/x/README.txt" "$repo/README.md"; do
   name=$(basename "$doc")
   check "$name: v1.0.0 からの置き換えの注意(日本語)" says "$doc" "v1.0.0 のファイルが置き換わり" "v1.0.0 を使った曲はこの版では開けません"
-  check "$name: v1.0.0 からの置き換えの注意(英語)" says "$doc" "replaces v1.0.0" "songs that use v1.0.0 cannot be opened with this version"
+  check "$name: v1.0.0 からの置き換えの注意(英語)" says "$doc" "replaces v1.0.0" "projects that use v1.0.0 will not work with this version"
   check "$name: モノラルのトラックの説明" says "$doc" "モノラルのトラックでは、上下の段に同じ音が入ります"
   check "$name: As-Is の文" says "$doc" \
     "このソフトウェアは As-Is で提供されるものです。不具合などがあったら言ってくれたら直すかもしれませんが、" \
