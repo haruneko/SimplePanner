@@ -1,7 +1,8 @@
 #pragma once
 
-#include "plugids.h"
+#include "params.h"
 #include <cmath>
+#include <cstddef>
 #include <algorithm>
 
 namespace Steinberg {
@@ -67,7 +68,7 @@ inline float delayMsToNormalized(float ms) {
     return (ms - ParamRange::kDelayMin) / (ParamRange::kDelayMax - ParamRange::kDelayMin);
 }
 
-inline size_t delayMsToSamples(float ms, double sampleRate) {
+inline std::size_t delayMsToSamples(float ms, double sampleRate) {
     return static_cast<size_t>(std::round(ms * sampleRate / 1000.0));
 }
 
@@ -89,7 +90,7 @@ inline float normalizedToLinearGain(float normalized) {
 }
 
 // Direct conversion: Normalized → Delay Samples
-inline size_t normalizedToDelaySamples(float normalized, double sampleRate) {
+inline std::size_t normalizedToDelaySamples(float normalized, double sampleRate) {
     return delayMsToSamples(normalizedToDelayMs(normalized), sampleRate);
 }
 

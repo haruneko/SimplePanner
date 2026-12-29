@@ -32,11 +32,6 @@ protected:
     bool createUI();
     void updateValueDisplay(Vst::ParamID tag);
 
-    //--- Value Formatting ---------------
-    std::string formatPanValue(float normalized);
-    std::string formatGainValue(float normalized);
-    std::string formatDelayValue(float normalized);
-
 private:
     //--- GUI Controls -------------------
     CSlider* mLeftPanSlider;

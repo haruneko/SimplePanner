@@ -184,11 +184,3 @@ TEST(ParameterConversion, ClampGain_Below) {
 TEST(ParameterConversion, ClampGain_Above) {
     EXPECT_FLOAT_EQ(clampGain(20.0f), 6.0f);
 }
-
-//------------------------------------------------------------------------
-// Main
-//------------------------------------------------------------------------
-int main(int argc, char** argv) {
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
-}

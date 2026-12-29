@@ -1,0 +1,4 @@
+# どの環境で取り出しても改行を LF に保つ
+* text=auto eol=lf
+*.ico binary
+*.png binary

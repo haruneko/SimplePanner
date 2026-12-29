@@ -1,7 +1,6 @@
 #include "plugineditor.h"
+#include "parameter_text.h"
 #include "parameter_utils.h"
-#include <sstream>
-#include <iomanip>
 
 namespace Steinberg {
 namespace SimplePanner {
@@ -597,63 +596,6 @@ void SimplePannerEditor::updateValueDisplay(Vst::ParamID tag)
         default:
             break;
     }
-}
-
-//------------------------------------------------------------------------
-// formatPanValue
-//------------------------------------------------------------------------
-std::string SimplePannerEditor::formatPanValue(float normalized)
-{
-    float pan = normalizedToPan(normalized);
-
-    if (std::abs(pan) < 0.5f)
-    {
-        return "C";  // Center
-    }
-    else if (pan < 0)
-    {
-        int value = static_cast<int>(std::abs(pan) + 0.5f);
-        return "L" + std::to_string(value);
-    }
-    else
-    {
-        int value = static_cast<int>(pan + 0.5f);
-        return "R" + std::to_string(value);
-    }
-}
-
-//------------------------------------------------------------------------
-// formatGainValue
-//------------------------------------------------------------------------
-std::string SimplePannerEditor::formatGainValue(float normalized)
-{
-    float db = normalizedToDb(normalized);
-
-    if (db <= -60.0f)
-    {
-        return "-∞ dB";
-    }
-    else
-    {
-        std::ostringstream oss;
-        oss << std::fixed << std::setprecision(1);
-        if (db >= 0)
-            oss << "+";
-        oss << db << " dB";
-        return oss.str();
-    }
-}
-
-//------------------------------------------------------------------------
-// formatDelayValue
-//------------------------------------------------------------------------
-std::string SimplePannerEditor::formatDelayValue(float normalized)
-{
-    float ms = normalizedToDelayMs(normalized);
-
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(1) << ms << " ms";
-    return oss.str();
 }
 
 } // namespace SimplePanner

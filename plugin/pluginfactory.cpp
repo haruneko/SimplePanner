@@ -5,7 +5,7 @@
 
 #define PLUGIN_NAME "SimplePanner"
 #define PLUGIN_VENDOR "Example Company"
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION PANNER_VERSION
 #define PLUGIN_EMAIL "info@example.com"
 #define PLUGIN_URL "https://www.example.com"
 
