@@ -33,7 +33,7 @@ class PartView;
 class PartHost {
 public:
     virtual ~PartHost() = default;
-    // 部品が掴まれた。離されるまで、マウスの動きを dragTo で伝え、最後に endDrag を呼ぶ。
+    // 部品が掴まれた。離されるまで、マウスの動きを dragTo で伝え、最後に finishEdit を呼ぶ。
     virtual void onGrab(PartView& part) = 0;
     // マウスが載っている部品が変わった。どれにも載っていなければ nullptr。
     virtual void onHover(PartView* part) = 0;
@@ -44,7 +44,9 @@ public:
 class PartView : public VSTGUI::CControl, private VSTGUI::CMouseWheelEditingSupport {
 public:
     void dragTo(const VSTGUI::CPoint& at, bool isFine);
-    void endDrag();
+    // 操作の途中(ドラッグ中、ホイールの直後)なら、終わりを伝える。
+    void finishEdit() { invalidMouseWheelEditTimer(this); }
+    ParamId id() const { return id_; }
     VSTGUI::CCursorType cursor() const { return cursor_; }
 
     void onMouseDownEvent(VSTGUI::MouseDownEvent& event) override;

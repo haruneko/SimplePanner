@@ -24,7 +24,8 @@ target_link_libraries(spn_single_component PUBLIC sdk)
 # プラグイン本体とテストで同じものを使う
 add_library(spn_plugin STATIC
   ids.h plugin.h plugin.cpp process_block.h process_block.cpp state.h state.cpp
-  gui/editor.h gui/editor.cpp gui/views.h gui/views.cpp gui/layout_generated.h)
+  gui/editor.h gui/editor.cpp gui/views.h gui/views.cpp gui/value_entry.h gui/value_entry.cpp
+  gui/layout_generated.h)
 target_include_directories(spn_plugin PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(spn_plugin PUBLIC spn_core spn_single_component vstgui_support)
 

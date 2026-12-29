@@ -237,7 +237,7 @@ float PartView::snap(double normalized) const {
 
 void PartView::onMouseDownEvent(MouseDownEvent& event) {
     if (!event.buttonState.isLeft()) return;
-    invalidMouseWheelEditTimer(this);
+    finishEdit();
     event.consumed = true;
     event.ignoreFollowUpMoveAndUpEvents(true);  // この後の動きは host から受ける
     if (event.clickCount == 2) {
@@ -258,10 +258,6 @@ void PartView::dragTo(const CPoint& at, bool isFine) {
     if (next == snap(getValueNormalized())) return;  // 動かなければ、操作の開始も伝えない
     if (!isEditing()) beginEdit();
     send(next);
-}
-
-void PartView::endDrag() {
-    if (isEditing()) endEdit();
 }
 
 void PartView::onMouseWheelEvent(MouseWheelEvent& event) {

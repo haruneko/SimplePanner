@@ -26,6 +26,7 @@
 #include "vstgui/lib/cbitmap.h"
 #include "vstgui/lib/cframe.h"
 #include "vstgui/lib/coffscreencontext.h"
+#include "vstgui/lib/controls/ctextedit.h"
 #include "vstgui/lib/events.h"
 #include "vstgui/lib/platform/platformfactory.h"
 #include "vstgui/plugin-bindings/vst3editor.h"
@@ -354,11 +355,11 @@ struct RawMouse {
     void move(CPoint at) const { send(WM_MOUSEMOVE, at); }
     void press(WPARAM button, CPoint at) {
         held |= button;
-        send(button == MK_LBUTTON ? WM_LBUTTONDOWN : WM_RBUTTONDOWN, at);
+        send(button == MK_LBUTTON ? WM_LBUTTONDOWN : button == MK_RBUTTON ? WM_RBUTTONDOWN : WM_MBUTTONDOWN, at);
     }
     void release(WPARAM button, CPoint at) {
         held &= ~button;
-        send(button == MK_LBUTTON ? WM_LBUTTONUP : WM_RBUTTONUP, at);
+        send(button == MK_LBUTTON ? WM_LBUTTONUP : button == MK_RBUTTON ? WM_RBUTTONUP : WM_MBUTTONUP, at);
     }
     void wheel(UINT message, int amount, CPoint at) const {
         POINT p{static_cast<int>(at.x * scale), static_cast<int>(at.y * scale)};
@@ -768,6 +769,7 @@ TEST_CASE("掴んでいる間の右ボタンは無視し、ドラッグが続く
     CHECK(s.plain(ParamId::LDelay) == doctest::Approx(5.0));
     m.press(MK_RBUTTON, c - CPoint(0, 20));
     CHECK(s.handler.menus == 0);
+    CHECK((FindWindowExW(w.child(), nullptr, L"EDIT", nullptr) == nullptr));  // 入力欄も開かない
     m.move(c - CPoint(0, 40));
     CHECK(s.plain(ParamId::LDelay) == doctest::Approx(10.0));
     m.release(MK_RBUTTON, c - CPoint(0, 40));
@@ -990,6 +992,9 @@ TEST_CASE("開閉: 何度も開閉しても、窓や描画の資源が増えな�
         Window w(s.createView());
         s.set(ParamId::LPan, -s.plain(ParamId::LPan));
         screenshot(w);
+        RawMouse m{w.child()};  // 入力欄も開き、開いたまま閉じる
+        m.press(MK_RBUTTON, center(ParamId::LPan));
+        m.release(MK_RBUTTON, center(ParamId::LPan));
         pump(0);
     };
     const auto resources = [](DWORD kind) { return GetGuiResources(GetCurrentProcess(), kind); };
@@ -1007,6 +1012,482 @@ TEST_CASE("開閉: 何度も開閉しても、窓や描画の資源が増えな�
 #endif
     CHECK(resources(GR_GDIOBJECTS) <= gdi);
     CHECK(resources(GR_USEROBJECTS) <= user);
+}
+
+// ---- 数値の入力欄(REQUIREMENTS「数値入力」、DESIGN §5.5)。OS のメッセージを送り、OS の入力欄を実際に通す。
+
+namespace {
+
+struct Entry {
+    Window& w;
+    double scale = 1.0;
+    RawMouse mouse{w.child(), scale};
+
+    HWND edit() const { return FindWindowExW(w.child(), nullptr, L"EDIT", nullptr); }
+    int count() const {
+        int n = 0;
+        for (HWND h = nullptr; (h = FindWindowExW(w.child(), h, L"EDIT", nullptr)) != nullptr;) ++n;
+        return n;
+    }
+    // OS の入力欄も、その下の部品も残っていない。
+    bool isClosed() const {
+        bool isVisible = false;
+        w.frame().getView(0)->asViewContainer()->forEachChild([&](VSTGUI::CView* v) {
+            if (dynamic_cast<VSTGUI::CTextEdit*>(v)) isVisible = isVisible || v->isVisible();
+        });
+        return !edit() && !isVisible;
+    }
+    void click(WPARAM button, CPoint at) {
+        mouse.press(button, at);
+        mouse.release(button, at);
+    }
+    void open(ParamId id) {
+        click(MK_RBUTTON, center(id));
+        REQUIRE((edit() != nullptr));
+    }
+    std::wstring text() const {
+        wchar_t s[256] = {};
+        GetWindowTextW(edit(), s, 256);
+        return s;
+    }
+    void type(const wchar_t* s) const { SendMessageW(edit(), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(s)); }
+    // 押したキーは、フォーカスのある窓に届く。文字への変換も OS に任せる。
+    static void key(WPARAM k) {
+        waitForShiftRelease();
+        PostMessageW(GetFocus(), WM_KEYDOWN, k, 1);
+        pump(20);
+    }
+};
+
+std::wstring wide(const std::string& s) { return {s.begin(), s.end()}; }  // ASCII だけ
+
+}  // namespace
+
+TEST_CASE("入力欄: 絵・名前・値のどこを右クリックしても、値の位置に開き、単位なしの値が全部選ばれている") {
+    Owner s;
+    setAll(s, kMoved);
+    Window w(s.createView());
+    Entry e{w};
+    for (const auto& i : layout::kEntryRect) {
+        CAPTURE(i.param);
+        const auto id = static_cast<ParamId>(i.param);
+        const double x = i.x + i.w / 2;
+        for (const CPoint& at : {center(id), CPoint(x, i.y - 8), CPoint(x, i.y + i.h - 2)}) {
+            e.click(MK_RBUTTON, at);
+            REQUIRE((e.edit() != nullptr));
+            CHECK(e.count() == 1);
+            CHECK((GetFocus() == e.edit()));
+            CHECK((e.text() == wide(spn::plainToText(id, s.plain(id), false))));
+            DWORD from = 1, to = 0;
+            SendMessageW(e.edit(), EM_GETSEL, reinterpret_cast<WPARAM>(&from), reinterpret_cast<LPARAM>(&to));
+            CHECK(from == 0);
+            CHECK(to == e.text().size());
+        }
+    }
+    CHECK((e.text() == L"37.0"));
+    Entry::key(VK_ESCAPE);
+    CHECK(e.isClosed());
+#if !defined(VSTGUI_LIVE_EDITING)  // Debug では SDK の画面編集用のメニューが開き、閉じるまで戻らない
+    // 部品の無い所(段の間、案内の行、つまみと Pan の間)
+    for (const CPoint& at : {kNowhere, CPoint(300, 355), CPoint(186, 130)}) {
+        e.click(MK_RBUTTON, at);
+        CHECK(e.isClosed());
+    }
+#endif
+    CHECK(s.handler.edits.empty());
+}
+
+TEST_CASE("入力欄: 倍率を変えても、位置と文字の大きさが値の表示に合う") {
+    Owner s;
+    for (double scale : {1.0, 1.5, 2.0}) {
+        CAPTURE(scale);
+        Window before(s.createView(), scale), after(s.createView());
+        after.setScale(scale);
+        for (Window* w : {&before, &after}) {
+            Entry e{*w, scale};
+            for (const auto& i : layout::kEntryRect) {
+                CAPTURE(i.param);
+                e.open(static_cast<ParamId>(i.param));
+                RECT r;
+                GetWindowRect(e.edit(), &r);
+                MapWindowPoints(nullptr, w->child(), reinterpret_cast<POINT*>(&r), 2);
+                CHECK(std::abs(r.left - i.x * scale) <= 1);
+                CHECK(std::abs(r.right - (i.x + i.w) * scale) <= 1);
+                CHECK(r.top >= i.y * scale - 1);  // 上下は、文字の高さに合わせて少し縮む
+                CHECK(r.bottom <= (i.y + i.h) * scale + 1);
+                CHECK(std::abs((r.top + r.bottom) / 2.0 - (i.y + i.h / 2) * scale) <= 1);
+                LOGFONTW font{};
+                GetObjectW(reinterpret_cast<HFONT>(SendMessageW(e.edit(), WM_GETFONT, 0, 0)), sizeof font, &font);
+                CHECK(std::abs(std::abs(font.lfHeight) - layout::kEntryTextSize * scale) <= 1);
+                CHECK(font.lfWeight == FW_BOLD);
+                CHECK((std::wstring(font.lfFaceName) == wide(layout::kFont)));
+            }
+            Entry::key(VK_ESCAPE);
+        }
+    }
+}
+
+TEST_CASE("入力欄: Enter は確定、Esc は取り消し。閉じたらキーは親の窓に届き、次の欄も開いて閉じられる") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    for (int i = 0; i < 2; ++i) {
+        s.set(ParamId::LDelay, 3);
+        s.handler.edits.clear();
+        e.open(ParamId::LDelay);
+        e.type(L"12.5");
+        CHECK(s.handler.edits.empty());  // 打っている間は伝えない
+        Entry::key(VK_RETURN);
+        CHECK(e.isClosed());
+        CHECK(s.plain(ParamId::LDelay) == doctest::Approx(12.5));
+        CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+        CHECK(s.handler.edits.size() == 3);
+        CHECK(s.handler.edits[1].value == s.get(ParamId::LDelay));
+        CHECK(control(w, ParamId::LDelay).getValueNormalized() == doctest::Approx(s.get(ParamId::LDelay)));
+        CHECK((GetFocus() == w.hwnd));
+
+        s.handler.edits.clear();
+        e.open(ParamId::LDelay);
+        e.type(L"30");
+        Entry::key(VK_ESCAPE);
+        CHECK(e.isClosed());
+        CHECK(s.plain(ParamId::LDelay) == doctest::Approx(12.5));
+        CHECK(s.handler.edits.empty());
+        CHECK((GetFocus() == w.hwnd));
+    }
+}
+
+TEST_CASE("入力欄: 画面の中のどこをどのボタンで押しても、確定してから普通の扱いになる") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    for (WPARAM button : {MK_LBUTTON, MK_RBUTTON, MK_MBUTTON}) {
+        for (const CPoint& at : {kNowhere, center(ParamId::RPan), center(ParamId::LDelay)}) {
+            CAPTURE(button);
+            CAPTURE(at.x);
+            const bool isRight = button == MK_RBUTTON, isOnPart = at != kNowhere;
+#if defined(VSTGUI_LIVE_EDITING)
+            if (isRight && !isOnPart) continue;
+#endif
+            s.set(ParamId::LDelay, 3);
+            e.open(ParamId::LDelay);
+            e.type(L"12.5");
+            s.handler.edits.clear();
+            s.handler.menus = 0;
+            e.mouse.press(button, at);
+            CHECK(s.plain(ParamId::LDelay) == doctest::Approx(12.5));
+            CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+            CHECK(s.handler.menus == (isRight && !isOnPart ? 1 : 0));
+            CHECK((GetCapture() == w.child()) == (button == MK_LBUTTON && isOnPart));
+            if (isRight && isOnPart) {
+                CHECK(e.count() == 1);
+                CHECK((e.text() == (at == center(ParamId::RPan) ? L"R100" : L"12.5")));
+                CHECK((GetFocus() == e.edit()));
+            } else {
+                CHECK(e.isClosed());
+                CHECK((GetFocus() == w.hwnd));
+            }
+            e.mouse.release(button, at);
+            if (isRight && isOnPart) {
+                CHECK(e.count() == 1);  // ボタンを離しても閉じない
+                Entry::key(VK_RETURN);
+            }
+            CHECK(e.isClosed());
+            CHECK((GetFocus() == w.hwnd));
+            CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+        }
+    }
+}
+
+TEST_CASE("入力欄: 打った直後に同じ部品を掴むと打った値が残り、そこから動く。フォーカスを戻してもドラッグが続く") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    const CPoint c = center(ParamId::RDelay);
+    e.open(ParamId::RDelay);
+    e.type(L"20");
+    e.click(MK_LBUTTON, c);
+    CHECK(s.plain(ParamId::RDelay) == doctest::Approx(20.0));
+    CHECK(s.handler.kinds(ParamId::RDelay) == "bpe");
+    e.open(ParamId::RDelay);
+    e.type(L"30");
+    e.mouse.press(MK_LBUTTON, c);
+    CHECK((GetFocus() == w.hwnd));
+    pump(30);
+    e.mouse.move(c - CPoint(0, 20));
+    e.mouse.move(c - CPoint(0, 40));
+    CHECK(s.plain(ParamId::RDelay) == doctest::Approx(40.0));
+    e.mouse.release(MK_LBUTTON, c);
+    CHECK(s.handler.kinds(ParamId::RDelay) == "bpebpebpe");
+}
+
+TEST_CASE("入力欄: ほかの窓へ移ると確定する。フォーカスは移した先に残り、行き来しても勝手に開かない") {
+    Owner s;
+    Window w(s.createView()), other(s.createView());
+    Entry e{w};
+    for (HWND to : {other.hwnd, w.hwnd}) {  // 別の窓と、同じ DAW の画面
+        s.set(ParamId::LGain, 0);
+        s.handler.edits.clear();
+        e.open(ParamId::LGain);
+        e.type(L"-6");
+        SetFocus(to);
+        CHECK(e.isClosed());
+        CHECK(s.plain(ParamId::LGain) == doctest::Approx(-6.0));
+        CHECK(s.handler.kinds(ParamId::LGain) == "bpe");
+        CHECK((GetFocus() == to));
+        for (HWND h : {w.child(), other.hwnd, w.hwnd, w.child(), to}) {
+            SetFocus(h);
+            pump(10);
+            CHECK(e.isClosed());
+        }
+        CHECK(s.handler.kinds(ParamId::LGain) == "bpe");
+    }
+    e.open(ParamId::LGain);
+    Entry::key(VK_RETURN);
+    CHECK(e.isClosed());
+}
+
+TEST_CASE("入力欄: 画面を閉じると確定する") {
+    Owner s;
+    {
+        Window w(s.createView());
+        Entry e{w};
+        e.open(ParamId::RPan);
+        e.type(L"L20");
+    }
+    CHECK(s.plain(ParamId::RPan) == -20.0);
+    CHECK(s.handler.kinds(ParamId::RPan) == "bpe");
+}
+
+TEST_CASE("入力欄: 倍率が変わると確定し、キーは親の窓へ戻る。続けて開いた欄も Enter で閉じる") {
+    Owner s;
+    Window w(s.createView());
+    {
+        Entry e{w};
+        e.open(ParamId::LDelay);
+        e.type(L"8");
+        w.setScale(1.5);
+        CHECK(e.isClosed());
+        CHECK(s.plain(ParamId::LDelay) == doctest::Approx(8.0));
+        CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+        CHECK((GetFocus() == w.hwnd));
+    }
+    Entry e{w, 1.5};
+    e.open(ParamId::LDelay);
+    e.type(L"9");
+    Entry::key(VK_RETURN);
+    CHECK(e.isClosed());
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(9.0));
+    CHECK((GetFocus() == w.hwnd));
+    // 欄が開いていなければ、フォーカスに触らない
+    Window other(s.createView());
+    SetFocus(other.hwnd);
+    w.setScale(1.0);
+    CHECK((GetFocus() == other.hwnd));
+}
+
+TEST_CASE("入力欄: Tab では何も起きない。変換が処理したキーでも閉じない") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    e.open(ParamId::LDelay);
+    e.type(L"8");
+    for (WPARAM k : {VK_TAB, VK_PROCESSKEY}) {
+        Entry::key(k);
+        REQUIRE((e.edit() != nullptr));
+        CHECK((GetFocus() == e.edit()));
+        CHECK((e.text() == L"8"));
+    }
+    CHECK(s.handler.edits.empty());
+    Entry::key(VK_RETURN);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(8.0));
+}
+
+TEST_CASE("入力欄: 文字が開いた時のままなら、確定しても何もしない。外から変わった値も残る") {
+    Owner s;
+    Window w(s.createView()), other(s.createView());
+    Entry e{w};
+    const std::function<void()> ways[] = {
+        [] { Entry::key(VK_RETURN); },
+        [&] { e.click(MK_LBUTTON, kNowhere); },
+        [&] { SetFocus(other.hwnd); },
+        [&] { w.setScale(1.0); },
+    };
+    for (const auto& close : ways) {
+        s.set(ParamId::LDelay, 12.34);
+        e.open(ParamId::LDelay);
+        CHECK((e.text() == L"12.3"));
+        close();
+        CHECK(e.isClosed());
+        CHECK(s.plain(ParamId::LDelay) == doctest::Approx(12.34));
+
+        e.open(ParamId::LDelay);
+        s.set(ParamId::LDelay, 40);
+        pump(60);
+        CHECK((e.text() == L"12.3"));
+        close();
+        CHECK(e.isClosed());
+        CHECK(s.plain(ParamId::LDelay) == doctest::Approx(40.0));
+    }
+    CHECK(s.handler.edits.empty());
+}
+
+TEST_CASE("入力欄: 開いている間に値が変わっても、打ち直せば打った値になる。今いる側は確定した時の値で決まる") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    e.open(ParamId::LDelay);
+    e.type(L"7");
+    s.set(ParamId::LDelay, 40);
+    pump(60);
+    CHECK((e.text() == L"7"));
+    Entry::key(VK_RETURN);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(7.0));
+
+    e.open(ParamId::LPan);
+    e.type(L"30");
+    s.set(ParamId::LPan, 50);
+    Entry::key(VK_RETURN);
+    CHECK(s.plain(ParamId::LPan) == 30.0);
+}
+
+TEST_CASE("入力欄: 開いている間は、どこで回してもホイールが効かず、欄も開いたまま") {
+    Owner s;
+    s.set(ParamId::RPan, 0);
+    Window w(s.createView());
+    Entry e{w};
+    e.open(ParamId::RPan);
+    for (const auto& p : spn::paramTable()) {
+        e.mouse.wheel(WM_MOUSEWHEEL, 120, center(p.id));
+        e.mouse.wheel(WM_MOUSEHWHEEL, 60, center(p.id));
+    }
+    const RawMouse{e.edit()}.wheel(WM_MOUSEWHEEL, 120, CPoint(5, 5));  // 欄そのものの上
+    CHECK((e.edit() != nullptr));
+    CHECK(s.handler.edits.empty());
+    Entry::key(VK_ESCAPE);
+    e.mouse.wheel(WM_MOUSEWHEEL, 60, center(ParamId::RPan));  // 溜まりにも入っていない
+    CHECK(s.plain(ParamId::RPan) == 0.0);
+    e.mouse.wheel(WM_MOUSEWHEEL, 60, center(ParamId::RPan));
+    CHECK(s.plain(ParamId::RPan) == 5.0);
+}
+
+TEST_CASE("入力欄: ホイールの直後に開いても、開始と終了が対になる") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    e.mouse.wheel(WM_MOUSEWHEEL, 120, center(ParamId::LDelay));
+    e.open(ParamId::LDelay);
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    e.type(L"9");
+    Entry::key(VK_RETURN);
+    pump(600);
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpebpe");
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(9.0));
+}
+
+TEST_CASE("入力欄: 打った文字の読み方。範囲外は端、読めない文字と空は何もしない") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    const struct {
+        ParamId id;
+        double now;
+        const wchar_t* text;
+        double plain;
+    } readable[] = {
+        {ParamId::LGain, 0, L" - 3.5 DB ", -3.5},
+        {ParamId::LGain, 0, L"\u30FC\uFF13\uFF0E\uFF15", -3.5},  // ー3.5(全角)
+        {ParamId::LGain, 0, L"-\u221E", -60},
+        {ParamId::RGain, 0, L"-200", -60},
+        {ParamId::LDelay, 0, L"12.5ms", 12.5},
+        {ParamId::RDelay, 0, L"999", 50},
+        {ParamId::LPan, 10, L"L30", -30},
+        {ParamId::LPan, -100, L"30", -30},
+        {ParamId::LPan, 5, L"30", 30},
+        {ParamId::LPan, 0, L"30", -30},
+        {ParamId::RPan, 0, L"30", 30},
+        {ParamId::RPan, 5, L"-30", -30},
+        {ParamId::LPan, -5, L"+250", 100},
+        {ParamId::LPan, -5, L"0", 0},
+    };
+    for (const auto& c : readable) {
+        CAPTURE(tag(c.id));
+        CAPTURE(c.plain);
+        s.set(c.id, c.now);
+        s.handler.edits.clear();
+        e.open(c.id);
+        e.type(c.text);
+        Entry::key(VK_RETURN);
+        CHECK(s.plain(c.id) == doctest::Approx(c.plain));
+        CHECK(s.handler.kinds(c.id) == "bpe");
+    }
+    s.handler.edits.clear();
+    for (const wchar_t* text : {L"", L" ", L"abc", L"1e1", L"1,000", L"L-5", L"\xD800"}) {
+        for (ParamId id : {ParamId::LGain, ParamId::LPan, ParamId::LDelay}) {
+            const double before = s.get(id);
+            e.open(id);
+            e.type(text);
+            Entry::key(VK_RETURN);
+            CHECK(e.isClosed());
+            CHECK(s.get(id) == before);
+        }
+    }
+    CHECK(s.handler.edits.empty());
+}
+
+TEST_CASE("入力欄: 1 文字ずつ打つと、選ばれていた値が置き換わる。スペースも欄に入り、親の窓には届かない") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    e.open(ParamId::LDelay);
+    for (int k : {int('1'), VK_SPACE, int('5')}) Entry::key(k);
+    CHECK((e.text() == L"1 5"));
+    CHECK((GetFocus() == e.edit()));
+    // 矢印、Home、End、消すキーは、OS の入力欄の標準の動き
+    for (int k : {VK_HOME, VK_RIGHT, VK_DELETE, VK_END, int('2'), VK_LEFT, VK_DECIMAL}) Entry::key(k);
+    CHECK((e.text() == L"15.2"));
+    Entry::key(VK_RETURN);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(15.2));
+}
+
+namespace {
+
+WNDPROC editProc = nullptr;
+bool hasCopyAndPaste = false;
+
+// 出たメニューの中身を見て、すぐ閉じる。
+LRESULT CALLBACK watchMenu(HWND h, UINT message, WPARAM wp, LPARAM lp) {
+    if (message == WM_ENTERIDLE && wp == MSGF_MENU) {
+        const auto menu = reinterpret_cast<HMENU>(SendMessageW(reinterpret_cast<HWND>(lp), MN_GETHMENU, 0, 0));
+        const auto has = [&](UINT id) { return GetMenuState(menu, id, MF_BYCOMMAND) != UINT(-1); };
+        hasCopyAndPaste = has(WM_COPY) && has(WM_PASTE);
+        EndMenu();
+        return 0;
+    }
+    return CallWindowProcW(editProc, h, message, wp, lp);
+}
+
+}  // namespace
+
+TEST_CASE("入力欄: 欄の中の右クリックでは、OS のメニューが出て、欄は開いたまま") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    e.open(ParamId::LDelay);
+    e.type(L"8");
+    HWND edit = e.edit();
+    hasCopyAndPaste = false;
+    editProc = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&watchMenu)));
+    SendMessageW(edit, WM_RBUTTONDOWN, MK_RBUTTON, MAKELPARAM(5, 5));
+    SendMessageW(edit, WM_RBUTTONUP, 0, MAKELPARAM(5, 5));
+    SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(editProc));
+    CHECK(hasCopyAndPaste);
+    CHECK((e.edit() == edit));
+    CHECK(s.handler.menus == 0);
+    CHECK(s.handler.edits.empty());
+    Entry::key(VK_RETURN);
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(8.0));
 }
 
 // できあがったバンドルを、ホストと同じ手順で読み込む。
