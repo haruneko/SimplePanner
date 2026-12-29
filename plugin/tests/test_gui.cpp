@@ -318,6 +318,11 @@ std::size_t differences(const Picture& a, const Picture& b) {
     return n;
 }
 
+// VSTGUI は、キーボードの本物の Shift を見る。テスト中に人が押していたら、離すまで待つ。
+void waitForShiftRelease() {
+    for (int i = 0; i < 1000 && GetAsyncKeyState(VK_SHIFT) < 0; ++i) Sleep(5);
+}
+
 // OS からのマウスのメッセージ。どのボタンが押されているかも、OS と同じように持つ。
 struct RawMouse {
     HWND hwnd;
@@ -329,11 +334,18 @@ struct RawMouse {
         sync();
     }
     void sync() const {
-        BYTE keys[256];
-        GetKeyboardState(keys);
-        keys[VK_LBUTTON] = held & MK_LBUTTON ? 0x80 : 0;
-        keys[VK_RBUTTON] = held & MK_RBUTTON ? 0x80 : 0;
-        SetKeyboardState(keys);
+        const auto isDown = [this](WPARAM button) { return (held & button) != 0; };
+        // OS が本物の状態を後から書き戻すことがあるので、読んで合うまで書き直す。
+        for (int i = 0; i < 100; ++i) {
+            BYTE keys[256];
+            GetKeyboardState(keys);
+            keys[VK_LBUTTON] = isDown(MK_LBUTTON) ? 0x80 : 0;
+            keys[VK_RBUTTON] = isDown(MK_RBUTTON) ? 0x80 : 0;
+            SetKeyboardState(keys);
+            if ((GetKeyState(VK_LBUTTON) < 0) == isDown(MK_LBUTTON) &&
+                (GetKeyState(VK_RBUTTON) < 0) == isDown(MK_RBUTTON)) return;
+        }
+        FAIL("ボタンの状態を作れない");
     }
     void send(UINT message, CPoint at) const {
         sync();
@@ -351,6 +363,7 @@ struct RawMouse {
     void wheel(UINT message, int amount, CPoint at) const {
         POINT p{static_cast<int>(at.x * scale), static_cast<int>(at.y * scale)};
         ClientToScreen(hwnd, &p);
+        waitForShiftRelease();
         SendMessageW(hwnd, message, MAKEWPARAM(held, amount), MAKELPARAM(p.x, p.y));
     }
 };
