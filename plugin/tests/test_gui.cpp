@@ -967,7 +967,43 @@ TEST_CASE("絵: 四捨五入の境目の値でも、DAW の表示と同じ数字
     }
 }
 
-// 上の 2 つは、期待する絵も同じ描画関数で作る。描画関数そのものの誤りは、下の 2 つで見る。
+// 上の 2 つは、期待する絵も同じ描画関数で作る。描画関数そのものの誤りは、下の 5 つで見る。
+
+namespace {
+
+// 期待する文字の絵。画面の描画関数を使わず、地の色の上に直接描く。
+struct Lettering {
+    VSTGUI::CDrawContext& c;
+    // x は文字の中央
+    void text(const char* t, double x, double baseline, double size, int face) const {
+        const auto& ink = layout::color::print;
+        c.setFontColor(VSTGUI::CColor(ink.r, ink.g, ink.b));
+        c.setFont(VSTGUI::makeOwned<VSTGUI::CFontDesc>(layout::kFont, size, face));
+        c.drawString(t, CPoint(x - c.getStringWidth(t) / 2, baseline - .5));
+    }
+};
+Picture lettering(layout::Color back, const std::function<void(const Lettering&)>& draw) {
+    return paint(CPoint(layout::kWidth, layout::kHeight), [&](VSTGUI::CDrawContext& c) {
+        c.setDrawMode(VSTGUI::kAntiAliasing | VSTGUI::kNonIntegralMode);
+        c.setFillColor(VSTGUI::CColor(back.r, back.g, back.b));
+        c.drawRect(CRect(0, 0, layout::kWidth, layout::kHeight), VSTGUI::kDrawFilled);
+        draw({c});
+    });
+}
+void checkLettering(const Picture& p, const Picture& expected, const CRect& area, layout::Color back) {
+    int wrong = 0, inked = 0;
+    for (double y = area.top; y < area.bottom; ++y) {
+        for (double x = area.left; x < area.right; ++x) {
+            wrong += p.at(x, y) != expected.at(x, y);
+            inked += expected.at(x, y) != rgb(back);
+        }
+    }
+    CHECK(wrong == 0);
+    CHECK(inked > 50);  // 期待する絵にも文字が出ている
+}
+
+}  // namespace
+
 TEST_CASE("絵: 部品の下に、名前と今の値が出る") {
     Owner s;
     Window w(s.createView());
@@ -991,30 +1027,13 @@ TEST_CASE("絵: 部品の下に、名前と今の値が出る") {
             const auto* e = std::find_if(std::begin(layout::kEntryRect), std::end(layout::kEntryRect),
                                          [&](const auto& i) { return i.param == static_cast<int>(r.id); });
             REQUIRE((e != std::end(layout::kEntryRect)));
-            const Picture expected = paint(CPoint(layout::kWidth, layout::kHeight), [&](VSTGUI::CDrawContext& c) {
-                const auto& back = layout::color::panel;
-                const auto& ink = layout::color::print;
-                c.setDrawMode(VSTGUI::kAntiAliasing | VSTGUI::kNonIntegralMode);
-                c.setFillColor(VSTGUI::CColor(back.r, back.g, back.b));
-                c.drawRect(CRect(0, 0, layout::kWidth, layout::kHeight), VSTGUI::kDrawFilled);
-                c.setFontColor(VSTGUI::CColor(ink.r, ink.g, ink.b));
-                const auto text = [&](const char* t, double baseline, int face) {
-                    c.setFont(VSTGUI::makeOwned<VSTGUI::CFontDesc>(layout::kFont, 12, face));
-                    c.drawString(t, CPoint(e->x + e->w / 2 - c.getStringWidth(t) / 2, baseline - .5));
-                };
-                text(r.label, e->y - 2, VSTGUI::kNormalFace);
-                text(r.values[n].second, e->y + 13, VSTGUI::kBoldFace);
+            const double x = e->x + e->w / 2;
+            const Picture expected = lettering(layout::color::panel, [&](const Lettering& l) {
+                l.text(r.label, x, e->y - 2, 12, VSTGUI::kNormalFace);
+                l.text(r.values[n].second, x, e->y + 13, 12, VSTGUI::kBoldFace);
             });
             // 名前と値の 2 行の範囲
-            int wrong = 0, inked = 0;
-            for (double y = e->y - 14; y < e->y + e->h; ++y) {
-                for (double x = e->x; x < e->x + e->w; ++x) {
-                    wrong += p.at(x, y) != expected.at(x, y);
-                    inked += expected.at(x, y) != rgb(layout::color::panel);
-                }
-            }
-            CHECK(wrong == 0);
-            CHECK(inked > 50);  // 期待する絵にも文字が出ている
+            checkLettering(p, expected, CRect(e->x, e->y - 14, e->x + e->w, e->y + e->h), layout::color::panel);
         }
     }
 }
@@ -1035,6 +1054,63 @@ TEST_CASE("絵: つまみの指針は、下の端で左下、真ん中で真上�
                 CHECK(p.at(at.x, at.y) == rgb(other == value ? layout::color::pointer : layout::color::knob));
             }
         }
+    }
+}
+
+TEST_CASE("絵: 操作の案内、段の L / R と INPUT、Pan の溝の上の L C R が出る") {
+    Owner s;
+    Window w(s.createView());
+    const Picture p = screenshot(w);
+    const layout::Color panel = layout::color::panel, lower = layout::color::lower;
+
+    const Picture hint = lettering(lower, [](const Lettering& l) {
+        l.text("Drag / Wheel: adjust     Shift: fine     Double-click: reset     Right-click: type a value", 300, 355,
+               11, VSTGUI::kNormalFace);
+    });
+    checkLettering(p, hint, CRect(0, 340, 600, 364), lower);
+
+    const Picture print = lettering(panel, [](const Lettering& l) {
+        for (const auto& [letter, y] : {std::pair{"L", 136.0}, std::pair{"R", 266.0}}) {
+            l.text(letter, 58, y, 40, VSTGUI::kBoldFace);
+            l.text("INPUT", 58, y + 19, 11, VSTGUI::kBoldFace);
+        }
+        // つまみの中心が動く範囲の、左端・真ん中・右端
+        for (const auto& i : layout::kPan) {
+            const double left = i.x + i.thumb / 2 + .5, travel = i.w - i.thumb;
+            l.text("L", left, i.y - 13, 11, VSTGUI::kBoldFace);
+            l.text("C", left + travel / 2, i.y - 13, 11, VSTGUI::kBoldFace);
+            l.text("R", left + travel, i.y - 13, 11, VSTGUI::kBoldFace);
+        }
+    });
+    for (int n = 0; n < 2; ++n) {
+        CAPTURE(n);
+        const auto& panelArea = layout::kPanel[n];
+        checkLettering(p, print, CRect(28, panelArea.y + 4, 90, panelArea.y + panelArea.h - 4), panel);
+        const auto& i = layout::kPan[n];
+        checkLettering(p, print, CRect(i.x, i.y - 26, i.x + i.w, i.y - 9), panel);
+    }
+}
+
+TEST_CASE("絵: 回すつまみの長い目盛りは、初期値の位置だけにある") {
+    Owner s;
+    Window w(s.createView());
+    const Picture p = screenshot(w);
+    // Gain は 0 dB(DESIGN §3.2 の表で 0.777)、Delay は 0 ms(左の端)
+    const std::pair<ParamId, double> marks[] = {
+        {ParamId::LGain, .777}, {ParamId::LDelay, 0}, {ParamId::RGain, .777}, {ParamId::RDelay, 0}};
+    for (const auto& [id, mark] : marks) {
+        CAPTURE(tag(id));
+        // 普通の目盛りは中心から 31 px まで、長い目盛りは 34 px まで。その間の輪を左下から右下まで見る
+        const auto at = [&, c = center(id)](double value) {
+            const double angle = 3.14159265358979 * (.75 + 1.5 * value);
+            return p.at(c.x + 33 * std::cos(angle), c.y + 33 * std::sin(angle));
+        };
+        const auto green = [](uint32_t color) { return static_cast<int>(color >> 8 & 0xff); };
+        CHECK(green(at(mark)) < (layout::color::print.g + layout::color::panel.g) / 2);  // 縁のぼかしの分は薄い
+        int others = 0;
+        for (int n = 0; n <= 100; ++n)
+            others += std::fabs(n / 100.0 - mark) > .03 && at(n / 100.0) != rgb(layout::color::panel);
+        CHECK(others == 0);
     }
 }
 
@@ -1277,6 +1353,28 @@ TEST_CASE("入力欄: 絵・名前・値のどこを右クリックしても、�
     }
 #endif
     CHECK(s.handler.edits.empty());
+}
+
+TEST_CASE("入力欄: 文字と背景の色は、原本の slotText と slot") {
+    Owner s;
+    Window w(s.createView());
+    Entry e{w};
+    for (const auto& i : layout::kEntryRect) {
+        CAPTURE(i.param);
+        e.open(static_cast<ParamId>(i.param));
+        // OS の入力欄は、描く前にこのメッセージで色を尋ねる
+        const HDC dc = CreateCompatibleDC(nullptr);
+        const auto brush = reinterpret_cast<HBRUSH>(SendMessageW(w.child(), WM_CTLCOLOREDIT, reinterpret_cast<WPARAM>(dc),
+                                                                 reinterpret_cast<LPARAM>(e.edit())));
+        const COLORREF text = GetTextColor(dc), back = GetBkColor(dc);
+        DeleteDC(dc);
+        LOGBRUSH fill{};
+        GetObjectW(brush, sizeof fill, &fill);
+        const auto color = [](layout::Color c) { return RGB(c.r, c.g, c.b); };
+        CHECK(text == color(layout::color::slotText));
+        CHECK(back == color(layout::color::slot));
+        CHECK(fill.lbColor == color(layout::color::slot));  // 文字の無い所
+    }
 }
 
 TEST_CASE("入力欄: 倍率を変えても、位置と文字の大きさが値の表示に合う") {
