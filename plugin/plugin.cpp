@@ -6,7 +6,7 @@
 #include <string>
 
 #include "gui/editor.h"
-#include "process_block.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "public.sdk/source/vst/utility/stringconvert.h"
 #include "state.h"
 
@@ -65,6 +65,9 @@ tresult PLUGIN_API Plugin::initialize(FUnknown* context) {
     addAudioInput(STR16("In"), SpeakerArr::kStereo);
     addAudioOutput(STR16("Out"), SpeakerArr::kStereo);
     for (const ParamInfo& p : paramTable()) parameters.addParameter(new CoreParameter(p));
+    for (std::size_t i = 0; i < last_.size(); ++i)
+        last_[i] = plainToNormalized(paramTable()[i].id, paramTable()[i].defaultPlain);
+    processContextRequirements.needTransportState();
     return kResultOk;
 }
 
@@ -102,15 +105,29 @@ uint32 PLUGIN_API Plugin::getTailSamples() {
 tresult PLUGIN_API Plugin::process(ProcessData& data) {
     // 先に消す。読み込んだ値が、最初のサンプルからそのまま効くように
     if (needsReset_.exchange(false, std::memory_order_acquire)) panner_.reset();
+    watchTransport(data.processContext);
     applyLoadedState();
-    processBlock(panner_, data);
+    processBlock(panner_, last_, data);
     return kResultOk;
+}
+
+// 停止中も process を呼び続けるホストでは、setProcessing が来ない。再生が始まった所で、
+// 最初のサンプルから設定どおりにする(DESIGN §4.5)。
+void Plugin::watchTransport(const ProcessContext* context) noexcept {
+    if (!context) return;
+    const bool isPlaying = (context->state & ProcessContext::kPlaying) != 0;
+    if (isPlaying && !isPlaying_) panner_.startFresh();
+    isPlaying_ = isPlaying;
 }
 
 void Plugin::applyLoadedState() noexcept {
     if (!hasLoaded_.exchange(false, std::memory_order_acquire)) return;
-    for (std::size_t i = 0; i < loaded_.size(); ++i)
-        panner_.setParam(paramTable()[i].id, loaded_[i].load(std::memory_order_relaxed));
+    for (std::size_t i = 0; i < loaded_.size(); ++i) {
+        const ParamId id = paramTable()[i].id;
+        const double plain = loaded_[i].load(std::memory_order_relaxed);
+        panner_.setParam(id, plain);
+        last_[i] = plainToNormalized(id, plain);
+    }
 }
 
 tresult PLUGIN_API Plugin::setState(IBStream* state) {

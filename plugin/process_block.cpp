@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 
 #include "pluginterfaces/vst/ivstparameterchanges.h"
@@ -17,7 +18,7 @@ namespace {
 // 1 つのパラメータの、まだ適用していない先頭の点。
 struct Queue {
     IParamValueQueue* source = nullptr;
-    ParamId id{};
+    std::size_t param = 0;  // paramTable での番号
     int32 next = 0;
     int32 count = 0;
     int32 offset = 0;
@@ -26,10 +27,21 @@ struct Queue {
     // 次の読める点へ進む。無ければ false。
     bool advance() noexcept {
         while (next < count) {
-            if (source->getPoint(next++, offset, value) == kResultTrue) return true;
+            if (source->getPoint(next++, offset, value) != kResultTrue) continue;
+            const ParamInfo& p = paramTable()[param];
+            value = std::isnan(value) ? plainToNormalized(p.id, p.defaultPlain) : std::clamp(value, 0.0, 1.0);
+            return true;
         }
         return false;
     }
+};
+
+// 前の点と次の点を結ぶ直線。
+struct Line {
+    ParamId id{};
+    double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+
+    double at(int32 x) const noexcept { return y1 + (y2 - y1) * (x - x1) / (x2 - x1); }
 };
 
 class ParamPoints {
@@ -44,7 +56,7 @@ public:
             Queue& q = queues_[size_];
             q = Queue{};
             q.source = source;
-            q.id = info->id;
+            q.param = static_cast<std::size_t>(info - paramTable().data());
             q.count = source->getPointCount();
             if (q.advance()) ++size_;
         }
@@ -52,12 +64,11 @@ public:
 
     // 最も早く適用する点を持つ列。過去の位置は now とみなす。同じ位置なら先に渡された列。
     Queue* earliest(int32 now) noexcept {
-        Queue* best = nullptr;
-        for (std::size_t i = 0; i < size_; ++i) {
-            Queue& q = queues_[i];
-            if (!best || std::max(q.offset, now) < std::max(best->offset, now)) best = &q;
-        }
-        return best;
+        return earliestOf(now, [](const Queue&) { return true; });
+    }
+    // そのうち、番号が param のもの。
+    Queue* earliest(int32 now, std::size_t param) noexcept {
+        return earliestOf(now, [param](const Queue& q) { return q.param == param; });
     }
 
     void pop(Queue* q) noexcept {
@@ -67,6 +78,17 @@ public:
     }
 
 private:
+    template <class F>
+    Queue* earliestOf(int32 now, F isWanted) noexcept {
+        Queue* best = nullptr;
+        for (std::size_t i = 0; i < size_; ++i) {
+            Queue& q = queues_[i];
+            if (!isWanted(q)) continue;
+            if (!best || std::max(q.offset, now) < std::max(best->offset, now)) best = &q;
+        }
+        return best;
+    }
+
     // 規格では、パラメータ 1 つに列 1 本
     std::array<Queue, kParamCount> queues_;
     std::size_t size_ = 0;
@@ -90,7 +112,7 @@ bool hasOutput(const ProcessData& data) noexcept {
 
 }  // namespace
 
-void processBlock(Panner& panner, ProcessData& data) noexcept {
+void processBlock(Panner& panner, LastValues& last, ProcessData& data) noexcept {
     // 音を処理しない呼び出しでも、変更は順に適用する(DESIGN §4.2)
     const int32 end = hasOutput(data) ? std::max<int32>(data.numSamples, 0) : 0;
     // バスの配線ではなく、実際に渡されたチャンネル数で決める(DESIGN §4.1)
@@ -99,8 +121,7 @@ void processBlock(Panner& panner, ProcessData& data) noexcept {
     const float* const inR = inputChannel(data, isMono ? 0 : 1);
 
     int32 now = 0;
-    const auto processTo = [&](int32 offset) {
-        const int32 to = std::min(offset, end);
+    const auto processTo = [&](int32 to) {
         if (to <= now) return;
         float* const* const out = data.outputs[0].channelBuffers32;
         panner.process(inL ? inL + now : nullptr, inR ? inR + now : nullptr, out[0] + now,
@@ -108,9 +129,30 @@ void processBlock(Panner& panner, ProcessData& data) noexcept {
         now = to;
     };
     ParamPoints points(data.inputParameterChanges);
+    // 前の点の位置。ブロックの頭では、前のブロックの最後のサンプル
+    std::array<int32, kParamCount> from;
+    from.fill(-1);
     while (Queue* const q = points.earliest(now)) {
-        processTo(q->offset);
-        panner.setParam(q->id, normalizedToPlain(q->id, q->value));
+        const int32 to = std::min(q->offset, end);
+        std::array<Line, kParamCount> lines;
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < last.size(); ++i) {
+            const Queue* const next = points.earliest(now, i);
+            // ブロックの外の点は規格に無いので、直線を引かず最後に適用する
+            if (!next || next->offset >= end || next->value == last[i]) continue;
+            lines[count++] = {paramTable()[i].id, double(from[i]), last[i], double(next->offset), next->value};
+        }
+        // 直線の途中は、1 サンプルごとに値を置く。間引くと、区切る大きさで結果が変わる
+        while (count > 0 && now < to) {
+            for (std::size_t i = 0; i < count; ++i)
+                panner.setParam(lines[i].id, normalizedToPlain(lines[i].id, lines[i].at(now)));
+            processTo(now + 1);
+        }
+        processTo(to);
+        const ParamId id = paramTable()[q->param].id;
+        panner.setParam(id, normalizedToPlain(id, q->value));
+        last[q->param] = q->value;
+        from[q->param] = now;
         points.pop(q);
     }
     processTo(end);

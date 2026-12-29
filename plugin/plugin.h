@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 
+#include "process_block.h"
 #include "public.sdk/source/vst/vstsinglecomponenteffect.h"
 #include "spn/panner.h"
 
@@ -28,8 +29,12 @@ public:
 
 private:
     void applyLoadedState() noexcept;
+    void watchTransport(const Steinberg::Vst::ProcessContext* context) noexcept;
 
     Panner panner_;
+    // ここから 2 つはオーディオスレッドだけが触る。
+    LastValues last_{};
+    bool isPlaying_ = false;
 
     // setProcessing は、画面側と処理側のどちらのスレッドからも来る。次の process の頭で消す。
     std::atomic<bool> needsReset_{false};

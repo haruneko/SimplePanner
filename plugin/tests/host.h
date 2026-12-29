@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <map>
 #include <vector>
 
 #include "alloc_counter.h"
@@ -43,6 +44,7 @@ struct Host {
     Steinberg::Vst::AudioBusBuffers inBus, outBus;
     Steinberg::Vst::ProcessData data;
     Steinberg::Vst::ParameterChanges changes{32};
+    std::map<spn::ParamId, double> last;  // 最後に渡した値
 
     explicit Host(double rate = 48000.0, Steinberg::int32 mode = Steinberg::Vst::kRealtime) {
         REQUIRE(plugin->initialize(nullptr) == Steinberg::kResultOk);
@@ -81,10 +83,23 @@ struct Host {
         data.numSamples = static_cast<Steinberg::int32>(l.size());
     }
 
-    void param(Steinberg::int32 offset, spn::ParamId id, double plain) {
+    // 変更の点を 1 つ渡す。その前の点からここまでは直線になる。
+    void point(Steinberg::int32 offset, spn::ParamId id, double normalized) {
         Steinberg::int32 index = 0;
-        changes.addParameterData(tag(id), index)
-            ->addPoint(offset, spn::plainToNormalized(id, plain), index);
+        changes.addParameterData(tag(id), index)->addPoint(offset, normalized, index);
+        last[id] = normalized;
+    }
+    void param(Steinberg::int32 offset, spn::ParamId id, double plain) {
+        point(offset, id, spn::plainToNormalized(id, plain));
+    }
+    // 段。規格のとおり、1 つ手前に前の値、その位置に新しい値の 2 点で渡す。
+    void jump(Steinberg::int32 offset, spn::ParamId id, double plain) {
+        if (offset > 0) {
+            const auto it = last.find(id);
+            const double before = it != last.end() ? it->second : plugin->getParamNormalized(tag(id));
+            point(offset - 1, id, before);
+        }
+        param(offset, id, plain);
     }
 
     void process() {
@@ -118,6 +133,9 @@ struct Reference {
     explicit Reference(double rate = 48000.0) { panner.prepare(rate); }
     void param(spn::ParamId id, double plain) {
         panner.setParam(id, spn::normalizedToPlain(id, spn::plainToNormalized(id, plain)));
+    }
+    void normalized(spn::ParamId id, double value) {
+        panner.setParam(id, spn::normalizedToPlain(id, value));
     }
     Stereo run(const Signal& l, const Signal& r) {
         Stereo out{Signal(l.size()), Signal(l.size())};
