@@ -168,6 +168,18 @@ TEST(PannerEngine, GainAndPanChangesDoNotJump)
     }
 }
 
+// 平滑化の速さは、サンプルレートによらず時定数 10 ms
+TEST(PannerEngine, SmoothingTimeIsTheSameAtAnySampleRate)
+{
+    for (double rate : {44100.0, 48000.0, 96000.0, 192000.0})
+    {
+        PannerEngine e = engine(defaultValues(), rate);
+        e.setParameter(kParamLeftGain, dbToNormalized(-20.0f));
+        const Stereo out = run(e, constant(static_cast<std::size_t>(rate / 100), 1.0f, 1.0f));
+        EXPECT_NEAR(linearToDb(out.left.back()), -20.0f * (1.0f - std::exp(-1.0f)), 0.1f) << rate;
+    }
+}
+
 TEST(PannerEngine, SameOutputForAnyBlockSize)
 {
     const Stereo in = noise(20000);

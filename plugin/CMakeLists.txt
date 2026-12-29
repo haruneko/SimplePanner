@@ -35,7 +35,8 @@ add_executable(panner_plugin_tests ${PANNER_PLUGIN_TESTS}
   "${VST3_SDK_DIR}/public.sdk/source/vst/hosting/module_win32.cpp")
 target_link_libraries(panner_plugin_tests PRIVATE panner_plugin sdk_hosting GTest::gtest)
 get_target_property(bundle SimplePanner SMTG_PLUGIN_PACKAGE_PATH)
-target_compile_definitions(panner_plugin_tests PRIVATE PANNER_BUNDLE="${bundle}")
+target_compile_definitions(panner_plugin_tests PRIVATE
+  PANNER_BUNDLE="${bundle}" PANNER_VERSION="${PROJECT_VERSION}")
 # できあがったバンドルも読み込んで試す
 add_dependencies(panner_plugin_tests SimplePanner)
 add_test(NAME plugin COMMAND panner_plugin_tests)

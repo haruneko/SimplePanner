@@ -585,6 +585,43 @@ TEST(GuiWindow, HostSeesRealValues)
     EXPECT_NEAR(v, 0.75, 1e-6);
 }
 
+// 公開したら変えられない、ホストから見えるパラメータの一覧(REQUIREMENTS の表)
+TEST(GuiWindow, ParameterTableIsFixed)
+{
+    struct Row
+    {
+        ParameterID id;
+        const char* title;
+        int32 steps;
+        double min, max, initial;
+    };
+    const Row rows[] = {
+        {kParamLeftPan, "Left Pan", 0, -100, 100, -100}, {kParamLeftGain, "Left Gain", 0, -60, 6, 0},
+        {kParamLeftDelay, "Left Delay", 0, 0, 100, 0},   {kParamRightPan, "Right Pan", 0, -100, 100, 100},
+        {kParamRightGain, "Right Gain", 0, -60, 6, 0},   {kParamRightDelay, "Right Delay", 0, 0, 100, 0},
+        {kParamMasterGain, "Master Gain", 0, -60, 6, 0}, {kParamLinkGain, "Link L/R Gain", 1, 0, 1, 0},
+    };
+    Panner p;
+    ASSERT_EQ(p.controller->getParameterCount(), 8);
+    for (int32 i = 0; i < 8; ++i)
+    {
+        const Row& row = rows[i];
+        Vst::ParameterInfo info{};
+        ASSERT_EQ(p.controller->getParameterInfo(i, info), kResultTrue);
+        EXPECT_EQ(info.id, static_cast<Vst::ParamID>(i));
+        EXPECT_EQ(info.id, static_cast<Vst::ParamID>(row.id));
+        EXPECT_EQ(Vst::StringConvert::convert(info.title), row.title);
+        EXPECT_EQ(info.stepCount, row.steps) << row.title;
+        EXPECT_EQ(info.flags, Vst::ParameterInfo::kCanAutomate) << row.title;
+        const auto plain = [&](double v) { return p.controller->normalizedParamToPlain(info.id, v); };
+        EXPECT_NEAR(plain(0.0), row.min, 1e-9) << row.title;
+        EXPECT_NEAR(plain(1.0), row.max, 1e-9) << row.title;
+        EXPECT_NEAR(plain(info.defaultNormalizedValue), row.initial, 1e-4) << row.title;
+        EXPECT_NEAR(p.controller->plainParamToNormalized(info.id, row.min), 0.0, 1e-9) << row.title;
+        EXPECT_NEAR(p.controller->plainParamToNormalized(info.id, row.max), 1.0, 1e-9) << row.title;
+    }
+}
+
 TEST(Bundle, UidsAreFixedForever)
 {
     EXPECT_TRUE(ProcessorUID == FUID(0x938AF1E8, 0xF1A697D3, 0x75ABA1C4, 0x64ACA00C));
@@ -601,6 +638,9 @@ TEST(Bundle, LoadsAndOpensRepeatedly)
     EXPECT_EQ(factory.info().vendor(), "Hal@shurabaP");
     EXPECT_EQ(factory.info().url(), "https://github.com/haruneko/SimplePanner");
     EXPECT_EQ(factory.info().email(), "");
+    ASSERT_EQ(factory.classInfos().size(), 2u);
+    for (const auto& info : factory.classInfos())
+        EXPECT_EQ(info.version(), PANNER_VERSION) << info.name();
     Vst::HostApplication host;
     auto component = factory.createInstance<Vst::IComponent>(VST3::UID::fromTUID(ProcessorUID.toTUID()));
     ASSERT_TRUE(component);
