@@ -901,6 +901,77 @@ TEST_CASE("絵: 四捨五入の境目の値でも、DAW の表示と同じ数字
     }
 }
 
+// 上の 2 つは、期待する絵も同じ描画関数で作る。描画関数そのものの誤りは、下の 2 つで見る。
+TEST_CASE("絵: 部品の下に、名前と今の値が出る") {
+    Owner s;
+    Window w(s.createView());
+    struct Row {
+        ParamId id;
+        const char* label;
+        std::vector<std::pair<double, const char*>> values;
+    };
+    const std::vector<std::pair<double, const char*>> gains{{-60, "-inf dB"}, {-6, "-6.0 dB"}, {3, "+3.0 dB"}};
+    const std::vector<std::pair<double, const char*>> pans{{-30, "L30"}, {0, "C"}, {100, "R100"}};
+    const std::vector<std::pair<double, const char*>> delays{{0, "0.0 ms"}, {12.5, "12.5 ms"}, {50, "50.0 ms"}};
+    const Row rows[] = {{ParamId::LGain, "Gain", gains},    {ParamId::LPan, "Pan", pans},
+                        {ParamId::LDelay, "Delay", delays}, {ParamId::RGain, "Gain", gains},
+                        {ParamId::RPan, "Pan", pans},       {ParamId::RDelay, "Delay", delays}};
+    for (std::size_t n = 0; n < 3; ++n) {
+        for (const Row& r : rows) s.set(r.id, r.values[n].first);
+        const Picture p = screenshot(w);
+        for (const Row& r : rows) {
+            CAPTURE(tag(r.id));
+            CAPTURE(r.values[n].second);
+            const auto* e = std::find_if(std::begin(layout::kEntryRect), std::end(layout::kEntryRect),
+                                         [&](const auto& i) { return i.param == static_cast<int>(r.id); });
+            REQUIRE((e != std::end(layout::kEntryRect)));
+            const Picture expected = paint(CPoint(layout::kWidth, layout::kHeight), [&](VSTGUI::CDrawContext& c) {
+                const auto& back = layout::color::panel;
+                const auto& ink = layout::color::print;
+                c.setDrawMode(VSTGUI::kAntiAliasing | VSTGUI::kNonIntegralMode);
+                c.setFillColor(VSTGUI::CColor(back.r, back.g, back.b));
+                c.drawRect(CRect(0, 0, layout::kWidth, layout::kHeight), VSTGUI::kDrawFilled);
+                c.setFontColor(VSTGUI::CColor(ink.r, ink.g, ink.b));
+                const auto text = [&](const char* t, double baseline, int face) {
+                    c.setFont(VSTGUI::makeOwned<VSTGUI::CFontDesc>(layout::kFont, 12, face));
+                    c.drawString(t, CPoint(e->x + e->w / 2 - c.getStringWidth(t) / 2, baseline - .5));
+                };
+                text(r.label, e->y - 2, VSTGUI::kNormalFace);
+                text(r.values[n].second, e->y + 13, VSTGUI::kBoldFace);
+            });
+            // 名前と値の 2 行の範囲
+            int wrong = 0, inked = 0;
+            for (double y = e->y - 14; y < e->y + e->h; ++y) {
+                for (double x = e->x; x < e->x + e->w; ++x) {
+                    wrong += p.at(x, y) != expected.at(x, y);
+                    inked += expected.at(x, y) != rgb(layout::color::panel);
+                }
+            }
+            CHECK(wrong == 0);
+            CHECK(inked > 50);  // 期待する絵にも文字が出ている
+        }
+    }
+}
+
+TEST_CASE("絵: つまみの指針は、下の端で左下、真ん中で真上、上の端で右下を向く") {
+    Owner s;
+    Window w(s.createView());
+    const std::pair<double, CPoint> directions[] = {{0.0, {-11, 11}}, {0.5, {0, -16}}, {1.0, {11, 11}}};
+    for (const auto& [value, shown] : directions) {
+        CAPTURE(value);
+        for (const auto& i : layout::kKnob) s.plugin->setParamNormalized(static_cast<vst::ParamID>(i.param), value);
+        const Picture p = screenshot(w);
+        for (const auto& i : layout::kKnob) {
+            CAPTURE(i.param);
+            const CPoint c = center(static_cast<ParamId>(i.param));
+            for (const auto& [other, offset] : directions) {
+                const CPoint at = c + offset;
+                CHECK(p.at(at.x, at.y) == rgb(other == value ? layout::color::pointer : layout::color::knob));
+            }
+        }
+    }
+}
+
 TEST_CASE("絵: 色は生成物のとおりで、Pan のつまみは値の位置に出る") {
     Owner s;
     Window w(s.createView());
