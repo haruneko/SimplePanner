@@ -2,6 +2,7 @@
 #include "mix.h"
 
 #include <cmath>
+#include <initializer_list>
 
 using namespace spn;
 

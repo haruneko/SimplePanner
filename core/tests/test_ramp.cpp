@@ -2,6 +2,7 @@
 #include "ramp.h"
 
 #include <cmath>
+#include <initializer_list>
 #include <vector>
 
 using namespace spn;
