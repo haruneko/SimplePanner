@@ -10,6 +10,7 @@
 
 #include "alloc_counter.h"
 #include "signals.h"
+#include "spn/panner.h"
 
 using namespace spn;
 
@@ -202,6 +203,39 @@ TEST_CASE("delay: 動かしている間の音程が、決めた範囲に収ま�
             INFO(rate, " Hz ", scene.name, ": ", r.min, "〜", r.max);
             CHECK(r.min >= 0.88);
             CHECK(r.max <= 1.12);
+        }
+    }
+}
+
+// 一度の飛びで動いている間の、理想の遅れ sin(ω(t - d(t))) との差。信号の実効値に対する dB。
+// 読み位置は一定の速さで動くので、理想の遅れは式で書ける(DESIGN §2.3)。
+double movingErrorDb(double fromMs, double toMs, double rate, double hz) {
+    const Scene scene{"", 0.7, [&](double t) { return t < 0 ? fromMs : toMs; }};
+    const auto out = playSine(scene, rate, hz);
+    const double from = roundedSamples(fromMs, rate);
+    const double distance = roundedSamples(toMs, rate) - from;
+    const double samples = std::max(std::round(rate * Panner::kDelayGlideMs / 1000.0),
+                                    std::ceil(std::fabs(distance) / Panner::kDelayMaxRate));
+    const std::size_t lead = leadSamples(rate);
+    double sum = 0.0;
+    for (int k = 1; k <= static_cast<int>(samples); ++k) {
+        const std::size_t i = lead + static_cast<std::size_t>(k) - 1;
+        const double delay = from + distance * k / samples;
+        const double error = out[i] - std::sin(kTwoPi * hz * (static_cast<double>(i) - delay) / rate);
+        sum += error * error;
+    }
+    return 10.0 * std::log10(sum / samples / 0.5);
+}
+
+TEST_CASE("delay: 動かしている間、ザラザラした音が乗らない") {
+    const struct { double from, to; } moves[] = {{5, 20}, {20, 5}, {10, 11}};
+    for (double rate : kRates) {
+        for (const auto& m : moves) {
+            for (double hz : {997.0, 4999.0, 9973.0}) {
+                const double db = movingErrorDb(m.from, m.to, rate, hz);
+                INFO(rate, " Hz ", m.from, "→", m.to, " ms ", hz, " Hz: ", db, " dB");
+                CHECK(db <= -75.0);
+            }
         }
     }
 }
