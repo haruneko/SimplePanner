@@ -12,6 +12,28 @@ constexpr int32 kEditorWidth = 600;
 constexpr int32 kEditorHeight = 400;
 
 //------------------------------------------------------------------------
+// Shift を押しながらつかむと細かく動かせるつまみ
+//------------------------------------------------------------------------
+namespace {
+
+class FineKnob : public CKnob
+{
+public:
+    using CKnob::CKnob;
+
+    CMouseEventResult onMouseDown(CPoint& where, const CButtonState& buttons) SMTG_OVERRIDE
+    {
+        // VSTGUI は円を描くドラッグのとき Shift を無視する。Alt を足すと直線のドラッグになり、Shift が効く
+        CButtonState state = buttons;
+        if ((state & kZoomModifier) && getFrame()->getKnobMode() != kLinearMode)
+            state |= kAlt;
+        return CKnob::onMouseDown(where, state);
+    }
+};
+
+} // namespace
+
+//------------------------------------------------------------------------
 // SimplePannerEditor - Constructor
 //------------------------------------------------------------------------
 SimplePannerEditor::SimplePannerEditor(void* controller)
@@ -218,7 +240,7 @@ bool SimplePannerEditor::createUI()
 
     // Left Gain Knob (60x60px)
     CRect leftGainKnobRect(110, 105, 170, 165);
-    mLeftGainKnob = new CKnob(leftGainKnobRect, this, kParamLeftGain, nullptr, nullptr);
+    mLeftGainKnob = new FineKnob(leftGainKnobRect, this, kParamLeftGain, nullptr, nullptr);
     mLeftGainKnob->setMin(0.0f);
     mLeftGainKnob->setMax(1.0f);
     mLeftGainKnob->setDefaultValue(dbToNormalized(0.0f)); // 0dB default
@@ -249,7 +271,7 @@ bool SimplePannerEditor::createUI()
 
     // Left Delay Knob (60x60px)
     CRect leftDelayKnobRect(195, 105, 255, 165);
-    mLeftDelayKnob = new CKnob(leftDelayKnobRect, this, kParamLeftDelay, nullptr, nullptr);
+    mLeftDelayKnob = new FineKnob(leftDelayKnobRect, this, kParamLeftDelay, nullptr, nullptr);
     mLeftDelayKnob->setMin(0.0f);
     mLeftDelayKnob->setMax(1.0f);
     mLeftDelayKnob->setDefaultValue(0.0f); // 0ms default (no delay)
@@ -353,7 +375,7 @@ bool SimplePannerEditor::createUI()
 
     // Right Gain Knob (60x60px)
     CRect rightGainKnobRect(100, 105, 160, 165);
-    mRightGainKnob = new CKnob(rightGainKnobRect, this, kParamRightGain, nullptr, nullptr);
+    mRightGainKnob = new FineKnob(rightGainKnobRect, this, kParamRightGain, nullptr, nullptr);
     mRightGainKnob->setMin(0.0f);
     mRightGainKnob->setMax(1.0f);
     mRightGainKnob->setDefaultValue(dbToNormalized(0.0f)); // 0dB default
@@ -384,7 +406,7 @@ bool SimplePannerEditor::createUI()
 
     // Right Delay Knob (60x60px)
     CRect rightDelayKnobRect(185, 105, 245, 165);
-    mRightDelayKnob = new CKnob(rightDelayKnobRect, this, kParamRightDelay, nullptr, nullptr);
+    mRightDelayKnob = new FineKnob(rightDelayKnobRect, this, kParamRightDelay, nullptr, nullptr);
     mRightDelayKnob->setMin(0.0f);
     mRightDelayKnob->setMax(1.0f);
     mRightDelayKnob->setDefaultValue(0.0f); // 0ms default (no delay)
@@ -434,7 +456,7 @@ bool SimplePannerEditor::createUI()
 
     // Master Gain Knob (60x60px)
     CRect masterGainKnobRect(250, 55, 310, 115);
-    mMasterGainKnob = new CKnob(masterGainKnobRect, this, kParamMasterGain, nullptr, nullptr);
+    mMasterGainKnob = new FineKnob(masterGainKnobRect, this, kParamMasterGain, nullptr, nullptr);
     mMasterGainKnob->setMin(0.0f);
     mMasterGainKnob->setMax(1.0f);
     mMasterGainKnob->setDefaultValue(dbToNormalized(0.0f)); // 0dB default

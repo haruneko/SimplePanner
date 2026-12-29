@@ -380,6 +380,49 @@ TEST(GuiWindow, DoubleClickAndCtrlClick_ResetToDefault)
     }
 }
 
+TEST(GuiWindow, ShiftDrag_SliderIsTenTimesFiner)
+{
+    double moved[2] = {};
+    for (int isFine : {0, 1})
+    {
+        Panner p;
+        p.set(kParamLeftPan, 0.5);
+        Window w(p.createView());
+        Mouse m{w.frame()};
+        if (isFine)
+            m.modifiers.add(VSTGUI::ModifierKey::Shift);
+        m.down(w.at(kParamLeftPan, 0.5, 0.5));
+        const double from = p.get(kParamLeftPan);
+        m.move(w.at(kParamLeftPan, 0.6, 0.5));
+        m.up(w.at(kParamLeftPan, 0.6, 0.5));
+        moved[isFine] = p.get(kParamLeftPan) - from;
+    }
+    EXPECT_NEAR(moved[0], 0.1, 0.005);
+    EXPECT_NEAR(moved[1], 0.01, 0.002);
+}
+
+// つかんだだけでは動かず、縦横のドラッグで少しずつ動く
+TEST(GuiWindow, ShiftDrag_KnobMovesFinelyWithoutJumping)
+{
+    for (ParameterID id : {kParamLeftGain, kParamRightDelay, kParamMasterGain})
+    {
+        Panner p;
+        p.set(id, 0.5);
+        Window w(p.createView());
+        Mouse m{w.frame()};
+        m.modifiers.add(VSTGUI::ModifierKey::Shift);
+        const CPoint c = w.at(id, 0.1, 0.5);
+        m.down(c);
+        EXPECT_NEAR(p.get(id), 0.5, 1e-6) << id;
+        m.move(c - CPoint(0, 20));
+        EXPECT_NEAR(p.get(id), 0.51, 1e-4) << id;
+        m.move(c + CPoint(0, 20));
+        EXPECT_NEAR(p.get(id), 0.49, 1e-4) << id;
+        m.up(c);
+        EXPECT_EQ(p.handler.kinds(id), "bpe") << id;
+    }
+}
+
 TEST(GuiWindow, LinkButton_FastClicksToggleEachTime)
 {
     Panner p;
