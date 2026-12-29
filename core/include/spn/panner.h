@@ -29,6 +29,9 @@ public:
     // 次の process までに届いた setParam は、滑らかにせずすぐ効く。
     void reset();
 
+    // reset と同じく次の音から設定どおりにするが、遅延に入っている音は消さない。確保しない。
+    void startFresh();
+
     // 以下はオーディオスレッドから呼ぶ。
     void setParam(ParamId id, double plain);  // 範囲外は丸める。未知の ID は無視。次のサンプルから効く
     // 入力と出力は同じ場所でもよい(inL == outL など、どの組み合わせでも)。

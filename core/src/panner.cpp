@@ -1,6 +1,7 @@
 #include "spn/panner.h"
 
 #include <cmath>
+#include <initializer_list>
 
 #include "delay_line.h"
 #include "mix.h"
@@ -13,20 +14,17 @@ namespace {
 // 1 つの音の通り道: 遅らせる → 音量と定位の係数を掛ける(DESIGN §2.1)。
 class Side {
 public:
-    Side(ParamId gain, ParamId pan, ParamId delay) noexcept
-        : gainDb_(findParam(gain)->defaultPlain),
-          pan_(findParam(pan)->defaultPlain),
-          delayMs_(findParam(delay)->defaultPlain) {
-        update();
+    Side(ParamId gain, ParamId pan, ParamId delay) noexcept {
+        for (ParamId id : {gain, pan, delay}) set(findParam(id)->kind, findParam(id)->defaultPlain);
         snap();
     }
 
     void prepare(double sampleRate) {
         const int length = static_cast<int>(std::lround(sampleRate * Panner::kSmoothMs / 1000.0));
-        toLeft_.setLength(length);
-        toRight_.setLength(length);
+        gain_.setLength(length);
+        pan_.setLength(length);
         delay_.prepare(sampleRate);
-        update();
+        delay_.setDelayMs(delayMs_);
     }
 
     void clear() noexcept {
@@ -36,38 +34,36 @@ public:
 
     void snap() noexcept {
         delay_.snap();
-        toLeft_.snap();
-        toRight_.snap();
+        gain_.snap();
+        pan_.snap();
+        position_ = panGains(pan_.value());
     }
 
     void set(ParamKind kind, double plain) noexcept {
         switch (kind) {
-            case ParamKind::Gain: gainDb_ = plain; break;
-            case ParamKind::Pan: pan_ = plain; break;
-            case ParamKind::Delay: delayMs_ = plain; break;
+            case ParamKind::Gain: gain_.setTarget(amplitudeOf(plain)); break;
+            case ParamKind::Pan: pan_.setTarget(plain); break;
+            case ParamKind::Delay:
+                delayMs_ = plain;
+                delay_.setDelayMs(plain);
+                break;
         }
-        update();
     }
 
     MixGains process(float in) noexcept {
         const double delayed = delay_.process(in);
-        return {toLeft_.next() * delayed, toRight_.next() * delayed};
+        // 係数ではなく定位を動かす。途中でも一定パワーのまま(DESIGN §2.4)
+        if (pan_.isMoving()) position_ = panGains(pan_.next());
+        const double gain = gain_.next();
+        return {gain * position_.left * delayed, gain * position_.right * delayed};
     }
 
 private:
-    void update() noexcept {
-        const MixGains g = mixGains(gainDb_, pan_);
-        toLeft_.setTarget(g.left);
-        toRight_.setTarget(g.right);
-        delay_.setDelayMs(delayMs_);
-    }
-
-    double gainDb_;
-    double pan_;
-    double delayMs_;
+    double delayMs_ = 0.0;  // サンプルレートが変わった時に、遅れを指定し直すため
     DelayLine delay_;
-    Ramp toLeft_;
-    Ramp toRight_;
+    Ramp gain_;  // 倍率
+    Ramp pan_;   // -100〜+100
+    MixGains position_{};
 };
 
 }  // namespace
@@ -95,6 +91,12 @@ void Panner::prepare(double sampleRate) {
 void Panner::reset() {
     impl_->left.clear();
     impl_->right.clear();
+    impl_->isFresh = true;
+}
+
+void Panner::startFresh() {
+    impl_->left.snap();
+    impl_->right.snap();
     impl_->isFresh = true;
 }
 

@@ -10,6 +10,13 @@ namespace {
 
 const double kHalfPower = std::sqrt(0.5);
 
+// 音量と定位を合わせた係数。Panner が掛けるのと同じ形。
+MixGains mixGains(double gainDb, double pan) {
+    const double g = amplitudeOf(gainDb);
+    const MixGains p = panGains(pan);
+    return {g * p.left, g * p.right};
+}
+
 bool near(double a, double b, double tolerance) { return std::fabs(a - b) <= tolerance; }
 
 }  // namespace

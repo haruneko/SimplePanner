@@ -9,6 +9,8 @@ public:
     void setTarget(double target) noexcept;
     void snap() noexcept;    // 今の値を目標にする
     double next() noexcept;  // 1 サンプル進めた値を返す
+    double value() const noexcept { return value_; }
+    bool isMoving() const noexcept { return left_ > 0; }
 
 private:
     double value_ = 0.0;

@@ -276,6 +276,31 @@ TEST_CASE("setParam: 範囲外は丸め、非数は初期値、未知の ID は�
     CHECK((run(odd, l, r) == Stereo(l, r)));
 }
 
+TEST_CASE("Pan をどう動かしても、その音のパワーが変わらない") {
+    const auto check = [](Panner& panner, double gain, std::size_t n) {
+        const Signal dc(n, 1.0f), silence(n, 0.0f);
+        const Stereo out = run(panner, dc, silence);
+        for (std::size_t i = 0; i < n; ++i) {
+            const double l = out.left[i], r = out.right[i];
+            REQUIRE(std::sqrt(l * l + r * r) == doctest::Approx(gain).epsilon(1e-6));
+        }
+    };
+    for (double to : {100.0, 0.0, -30.0, 63.0}) {
+        for (double gain : {0.0, -12.0}) {
+            CAPTURE(to);
+            Panner panner;
+            panner.prepare(48000.0);
+            panner.setParam(ParamId::LGain, gain);
+            const double g = std::pow(10.0, gain / 20.0);
+            check(panner, g, 1);
+            panner.setParam(ParamId::LPan, to);
+            check(panner, g, 300);  // 動いている途中で、また変える
+            panner.setParam(ParamId::LPan, -to);
+            check(panner, g, 2000);
+        }
+    }
+}
+
 TEST_CASE("Gain と Pan の変化は滑らかで、20 ms で目標に着く") {
     for (double rate : {44100.0, 48000.0, 96000.0}) {
         const int n = static_cast<int>(std::floor(rate * 0.02 + 0.5));
@@ -298,7 +323,9 @@ TEST_CASE("Gain と Pan の変化は滑らかで、20 ms で目標に着く") {
                     largest = std::max(largest, std::fabs(x - previous));
                     previous = x;
                 }
-                CHECK(largest <= std::fabs(goal - before[ch]) / n + 1e-6);
+                // 定位は角度を直線で動かすので、係数の傾きは最大で π/2 倍になる
+                const double steepest = change.id == ParamId::LPan ? kTwoPi / 4.0 : 1.0;
+                CHECK(largest <= steepest * std::fabs(goal - before[ch]) / n + 1e-6);
                 for (std::size_t i = static_cast<std::size_t>(n - 1); i < s.size(); ++i) REQUIRE(s[i] == goal);
                 if (goal != before[ch]) CHECK(s[static_cast<std::size_t>(n - 2)] != goal);
             }
@@ -347,6 +374,26 @@ TEST_CASE("鳴らし始めは、最初のサンプルから設定どおり") {
         panner.prepare(48000.0);
         CHECK((run(panner, l, r) == expected));
     }
+}
+
+TEST_CASE("startFresh: 次の音から設定どおりになり、遅延に入っている音は消えない") {
+    const Signal before = noise(34, 9600), l = noise(35, 9600), r = noise(36, 9600);
+    Panner panner;
+    panner.prepare(48000.0);
+    run(panner, before, before);
+    panner.setParam(ParamId::RDelay, 50.0);  // 動いている途中
+    panner.startFresh();
+    apply(panner, kUneven);  // 後から届いた値も、滑らかにせずすぐ効く
+    const Stereo out = run(panner, l, r);
+
+    Panner always;
+    always.prepare(48000.0);
+    apply(always, kUneven);
+    run(always, before, before);
+    CHECK((out == run(always, l, r)));
+
+    apply(panner, {{ParamId::LGain, -60.0}});  // その後の変更は滑らか
+    CHECK(run(panner, l, r).left[0] != run(Settings{{ParamId::LGain, -60.0}}, l, r).left[0]);
 }
 
 TEST_CASE("区切る大きさに左右されず、何度やっても同じ") {
