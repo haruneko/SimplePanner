@@ -1,266 +1,107 @@
 # SimplePanner
 
-[![Build and Test](https://github.com/haruneko/SimplePanner/actions/workflows/build-and-test.yml/badge.svg)](https://github.com/haruneko/SimplePanner/actions/workflows/build-and-test.yml)
+[English](#english)
 
 ステレオイメージとハース効果を精密にコントロールするVST3プラグイン
 
-## 概要
+![SimplePanner の画面](docs/images/screen.png)
 
-SimplePannerは、ステレオ入力信号の各チャンネル（L/R）を独立して制御できるVST3オーディオプラグインです。パンニング、ゲイン調整、遅延を組み合わせることで、ステレオイメージの精密なコントロールとハース効果による定位調整を実現します。
+SimplePannerは、ステレオ入力信号の各チャンネル(L/R)を独立して制御できるVST3オーディオプラグインです。パンニング、ゲイン調整、遅延を組み合わせることで、ステレオイメージの精密なコントロールとハース効果による定位調整を実現します。
 
-## 機能
+このソフトウェアは As-Is で提供されるものです。不具合などがあったら言ってくれたら直すかもしれませんが、
+Claude などの AI を買ってソースコードからお直しいただいた方が確実かと思われます。
 
-### コアフィーチャー
-- **独立したL/Rチャンネル制御**: 左右の入力を完全に独立して処理
-- **精密なパンニング**: -100（L）〜+100（R）の範囲で各チャンネルの定位を調整
-- **柔軟なゲイン調整**: -60dB（-∞）〜+6dBの範囲で各チャンネルと全体の音量を制御
-- **ハース効果対応**: 0〜100msの遅延で自然な定位感を創出
-- **等パワーパンニング**: 音響的に自然な-3dBセンター特性
+AI に直してもらうときは、先に [docs/CONCEPT.md](docs/CONCEPT.md) と [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) を読ませてください。話が早いです。
 
-### パラメータ（8つ）
-1. **Left Pan**: 左入力の定位（-100 〜 +100）
-2. **Left Gain**: 左入力の音量（-60dB 〜 +6dB）
-3. **Left Delay**: 左入力の遅延時間（0 〜 100ms）
-4. **Right Pan**: 右入力の定位（-100 〜 +100）
-5. **Right Gain**: 右入力の音量（-60dB 〜 +6dB）
-6. **Right Delay**: 右入力の遅延時間（0 〜 100ms）
-7. **Master Gain**: 最終出力の全体音量（-60dB 〜 +6dB）
-8. **Link L/R Gain**: L/Rゲインの連動ON/OFF
+## English
 
-### 使用例
-- **ワイドなステレオイメージ**: 左入力をL100、右入力をR100に配置
-- **LRスワップ**: 左入力をR100、右入力をL100に配置
-- **ハース効果**: 片方のチャンネルを10-30ms遅延させて定位を調整
-- **モノラル化**: 両チャンネルをCenter（0）に配置
+SimplePanner is a free, open source (MIT) VST3 effect for 64-bit Windows. It gives you precise control over the stereo image and the Haas effect by treating the left and right inputs as two separate sounds, each with its own pan, gain and delay.
 
-## ビルド手順
+- **Install:** download the zip from [Releases](https://github.com/haruneko/SimplePanner/releases), close your DAW, and copy the whole `SimplePanner.vst3` folder to `C:\Program Files\Common Files\VST3\`. Use it on a stereo track.
+- **Settings:** for each input, pan (equal power, -3 dB at the center), gain (-60 dB, which is silence, to +6 dB) and delay (0 to 100 ms); plus master gain and a link switch for the two gains.
+- **By default** the sound passes through unchanged. The delay is an intended effect, so it is not reported to the host as latency.
+- **Not tested in any DAW yet.** It passes its automated tests and the VST3 SDK validator.
 
-### 必要環境
+The software is provided as-is. If you find a bug, tell me and I might fix it, but getting an AI such as Claude and having it fix the source code is probably the surer way.
 
-- CMake 3.14以上
-- C++17対応のコンパイラ
-  - Windows: Visual Studio 2017以上
-  - macOS: Xcode 9以上
-  - Linux: GCC 7以上またはClang 5以上
-- Git
+## 動作環境
 
-### ビルド方法
+- 64bit の Windows
+- VST3 に対応した 64bit の DAW(DAW での動作確認はまだしていません。自動テストと VST3 SDK の validator には合格しています)
 
-1. リポジトリをクローン:
-```bash
-git clone <このリポジトリのURL>
-cd SimplePanner
+## 入れ方
+
+1. [Releases](https://github.com/haruneko/SimplePanner/releases) から `SimplePanner-<版>-win64.zip` を取って展開します。
+2. DAW を終了し、中の `SimplePanner.vst3` を**フォルダーごと** `C:\Program Files\Common Files\VST3\` へコピーします。
+3. DAW を起動します。一覧に出ないときは、DAW でプラグインを再検索してください。
+
+外すときは、コピーしたフォルダーを削除します。
+
+## 使い方
+
+ステレオのトラックに挿します。初期状態では入力信号がそのまま出力されます。
+
+| 名前 | 範囲 | 働き |
+|---|---|---|
+| Left / Right Pan | L100 〜 C 〜 R100 | 左右それぞれの入力をどこに置くか。等パワーで、中央は -3 dB |
+| Left / Right Gain | -60 dB(無音)〜 +6 dB | 左右それぞれの入力の音量 |
+| Left / Right Delay | 0 〜 100 ms | 左右それぞれの入力の遅延 |
+| Master Gain | -60 dB(無音)〜 +6 dB | 全体の音量 |
+| Link L/R Gain | ON / OFF | ON の間、画面で片方のゲインを動かすと両方が同じ値になる |
+
+- **ワイドなステレオイメージ**: 左入力を L100、右入力を R100 に配置(初期状態)
+- **LRスワップ**: 左入力を R100、右入力を L100 に配置
+- **ハース効果**: 片方のチャンネルを 10〜30 ms 遅延させて定位を調整
+- **モノラル化**: 両チャンネルを C に配置
+
+つまみは円を描くようにドラッグします。Shift を押しながらつかむと細かく動かせ(つまみは縦横のドラッグになります)、ダブルクリックか Ctrl + クリックで初期値に戻ります。左右の区画の丸いつまみは、左がゲイン、右が遅延です。
+
+- Link は画面での操作だけに効きます。オートメーションは、書いた側だけが動きます。
+- 遅延は狙った効果なので、プラグインの遅れとしては DAW に報告しません。
+- 鳴っている間に遅延を動かすと、プチッということがあります。
+
+## ビルド
+
+### 音の中核とテスト(Linux / WSL)
+
+C++17 のコンパイラと CMake 3.25 以上が必要です。VST3 SDK は要りません(GoogleTest は CMake が取ってきます)。
+
+```sh
+cmake -S . -B build -DPANNER_SANITIZE=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
-2. ビルドディレクトリを作成:
-```bash
-mkdir build
-cd build
+### プラグイン(WSL から)
+
+Windows 側に Visual Studio 2022(C++ によるデスクトップ開発)が必要です。
+
+```sh
+tools/build-win.sh
 ```
 
-3. CMakeを実行:
-```bash
-cmake ..
+SDK の取得、ビルド、中核と接続部のテスト、validator までを行い、最後にプラグインの場所を表示します。
+
+### プラグイン(Windows の Git Bash から)
+
+こちらも Visual Studio 2022(C++ によるデスクトップ開発)が必要です。同梱の CMake は PATH に入らないので、最初の行で通します(Community 版の標準の場所。別の版や場所なら読み替えてください)。
+
+```sh
+export PATH="$PATH:/c/Program Files/Microsoft Visual Studio/2022/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin"
+tools/fetch-sdk.sh ../vst3sdk
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 \
+  -DVST3_SDK_DIR="$(cygpath -m "$PWD/../vst3sdk")" -DCMAKE_DISABLE_FIND_PACKAGE_EXPAT=ON
+cmake --build build --config Release --parallel --target SimplePanner panner_core_tests validator
 ```
 
-4. ビルド:
-```bash
-cmake --build .
-```
+プラグインは `build/VST3/Release/SimplePanner.vst3` にできます。
 
-VST3 SDKは初回ビルド時に自動的にクローンされます。
+### 公開の手順
 
-### インストール
-
-ビルドが完了すると、`build`ディレクトリ内に`SimplePanner.vst3`が生成されます。
-これを各プラットフォームのVST3フォルダにコピーしてください:
-
-- Windows: `C:\Program Files\Common Files\VST3\`
-- macOS: `/Library/Audio/Plug-Ins/VST3/` または `~/Library/Audio/Plug-Ins/VST3/`
-- Linux: `~/.vst3/`
-
-## 使用方法
-
-### 基本的な使い方
-
-1. DAW（Digital Audio Workstation）でステレオトラックにプラグインを挿入
-2. デフォルト状態では入力信号がそのまま出力されます（透過状態）
-3. GUIでパラメータを調整してステレオイメージをコントロール
-
-### GUI 操作
-
-SimplePannerは直感的なグラフィカルインターフェイスを提供します（600x400ピクセル）：
-
-#### レイアウト
-- **左チャンネルセクション**（左上）: Left Pan、Left Gain、Left Delay
-- **右チャンネルセクション**（右上）: Right Pan、Right Gain、Right Delay
-- **マスターセクション**（下部）: Master Gain、Link L/R Gain
-
-#### コントロール操作
-
-**スライダー（Pan）**:
-- ドラッグ: 値を変更
-- **Shift + ドラッグ**: 微調整モード（10倍精密）
-- **ダブルクリック**: デフォルト値にリセット
-- 両側に L/R ラベル表示
-
-**ノブ（Gain、Delay）**:
-- ドラッグ: 円形に動かして値を変更
-- **Shift + ドラッグ**: 微調整モード（10倍精密）
-- **ダブルクリック**: デフォルト値にリセット
-
-**トグルボタン（Link L/R Gain）**:
-- クリック: ON/OFF切り替え
-- **OFF状態**: グレー表示
-- **ON状態**: グリーン表示（L/Rゲイン連動）
-
-#### 値の表示
-- **Pan**: "L100"（左端）、"C"（中央）、"R50"（右50）
-- **Gain**: "-∞ dB"（ミュート）、"0.0 dB"、"+3.0 dB"
-- **Delay**: "0.0 ms"、"10.5 ms"、"100.0 ms"
-
-### パラメータ詳細
-
-#### Left/Right Pan（スライダー）
-- 範囲: -100（Full Left）〜 +100（Full Right）
-- デフォルト: Left=-100, Right=+100
-- 各入力チャンネルの定位を調整します
-- Center（0）では等パワー分配（-3dB）
-
-#### Left/Right Gain（ノブ）
-- 範囲: -60dB（ミュート）〜 +6dB
-- デフォルト: 0dB（Unity Gain）
-- 各入力チャンネルの音量を調整します
-- -60dBは完全ミュート（-∞）として動作
-
-#### Left/Right Delay（ノブ）
-- 範囲: 0ms 〜 100ms
-- デフォルト: 0ms
-- ハース効果により定位感を調整できます
-- 10-30msの遅延で自然な広がりが得られます
-
-#### Master Gain（ノブ）
-- 範囲: -60dB（ミュート）〜 +6dB
-- デフォルト: 0dB
-- 最終出力の全体音量を調整します
-- 個別チャンネルのゲインに加算されます
-
-#### Link L/R Gain（トグル）
-- ON: Left/Right Gainが連動して変更されます
-- OFF: 独立して調整できます
-- 全体の音量を簡単に調整したい場合に便利
-
-## プロジェクト構成
-
-```
-SimplePanner/
-├── CMakeLists.txt          # CMakeビルド設定
-├── LICENSE                 # ライセンスファイル
-├── README.md               # このファイル
-├── docs/                   # ドキュメント
-│   ├── requirements.md     # 要件定義
-│   ├── design.md          # 詳細設計
-│   └── tasks.md           # 実装タスク
-├── include/                # ヘッダーファイル
-│   ├── plugids.h          # プラグインID/パラメータ定義
-│   ├── pluginprocessor.h  # オーディオ処理クラス
-│   ├── plugincontroller.h # UIコントロールクラス
-│   ├── plugineditor.h     # GUIエディタクラス
-│   ├── delay_line.h       # 遅延バッファクラス
-│   ├── parameter_smoother.h # パラメータ平滑化
-│   ├── parameter_utils.h  # パラメータ変換ユーティリティ
-│   └── pan_calculator.h   # パンニング計算
-├── source/                 # ソースファイル
-│   ├── pluginprocessor.cpp
-│   ├── plugincontroller.cpp
-│   ├── plugineditor.cpp   # GUI実装
-│   ├── pluginfactory.cpp
-│   ├── delay_line.cpp
-│   ├── parameter_smoother.cpp
-│   ├── parameter_utils.cpp
-│   └── pan_calculator.cpp
-├── tests/                  # テストコード
-│   ├── unit/              # ユニットテスト（107 tests）
-│   │   ├── test_gui_formatting.cpp      # GUI値フォーマット
-│   │   ├── test_gui_parameter_sync.cpp  # GUIパラメータ同期
-│   │   ├── test_gui_visual.cpp          # GUI安定性
-│   │   └── ...
-│   ├── integration/       # 統合テスト（17 tests）
-│   └── manual/            # マニュアルテスト手順
-│       ├── test_procedure.md           # オーディオ機能テスト
-│       └── gui_test_procedure.md       # GUIテスト手順
-└── vst3sdk/               # VST3 SDK（自動クローン）
-```
+`CMakeLists.txt` の版を上げてコミットし、同じ版のタグ(例: 版が `1.0.0` なら `v1.0.0`)を push すると、GitHub Actions が zip を作って Releases に載せます。
 
 ## ライセンス
 
-このプロジェクトのライセンスについては、LICENSEファイルを参照してください。
+[MIT](LICENSE)。使っているライブラリのライセンスは [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) にあります。
 
-## 開発者向け情報
-
-### ドキュメント
-
-詳細な技術情報は以下のドキュメントを参照してください：
-
-- **[requirements.md](docs/requirements.md)**: 機能要件、パラメータ仕様、受け入れ基準
-- **[design.md](docs/design.md)**: クラス設計、アルゴリズム、実装詳細
-- **[tasks.md](docs/tasks.md)**: 実装タスク、テスト計画、進捗管理
-
-### 品質保証
-
-このプロジェクトは **Test-Driven Development (TDD)** アプローチで開発されています：
-
-- **ユニットテスト**: 107個
-  - DSP: parameter conversion, delay line, smoother, pan calculation
-  - GUI: formatting (18), parameter sync (13), visual stability (8)
-- **統合テスト**: 17個（processor state management）
-- **VST3 Validator**: 47テスト全てパス
-- **総テスト数**: 171テスト、100% pass rate
-- **マニュアルテスト**: GUI操作、DAW互換性テスト手順完備
-
-### テスト実行
-
-```bash
-cd build
-ctest --output-on-failure
-```
-
-すべてのテストが通ることを確認してください。
-
-### VST3 Validator
-
-```bash
-cd build
-bin/Release/validator VST3/Release/SimplePanner.vst3
-```
-
-Validator は公式の VST3 仕様準拠チェックツールです。
-
-### アーキテクチャ
-
-- **Processor**: オーディオ処理（DSP、遅延、パンニング）
-- **Controller**: パラメータ管理、UI通信
-- **Editor**: VSTGUI による GUI 実装（600x400px）
-  - スライダー（Pan）、ノブ（Gain/Delay）、トグルボタン
-  - リアルタイム値表示、双方向パラメータ同期
-- **DelayLine**: サーキュラーバッファによる遅延実装
-- **ParameterSmoother**: One-pole IIRフィルタによる平滑化
-- **等パワーパンニング**: cos/sin法（-3dB center）
-
-### 技術仕様
-
-- **VST3 SDK**: 3.7.0以降
-- **サンプル精度遅延**: 補間なし
-- **パラメータスムージング**: 約10ms収束時間
-- **対応サンプルレート**: 22.05kHz - 384kHz以上
-- **レイテンシー**: 遅延パラメータの最大値を報告
-
-## 参考資料
-
-- [VST3 SDK Documentation](https://steinbergmedia.github.io/vst3_doc/)
-- [VST3 SDK GitHub](https://github.com/steinbergmedia/vst3sdk)
-- [Equal Power Panning](https://www.cs.cmu.edu/~music/icm-online/readings/panlaws/)
-
-## ライセンス
-
-MITライセンス - 詳細は[LICENSE](LICENSE)ファイルを参照
+VST は Steinberg Media Technologies GmbH の商標です。
