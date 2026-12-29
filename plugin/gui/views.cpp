@@ -193,13 +193,14 @@ constexpr double kKnobTravel = 200;  // つまみが端から端まで動く px
 constexpr double kFine = 10;         // Shift 中のドラッグは 1/10
 constexpr int kNotch = 120;          // ホイールの溜まりは 1/120 刻みの整数で持つ(DESIGN §5.4)
 
+// 1 刻みの量。0.1 の何個ぶんか。
 struct WheelStep {
-    double normal, fine;
+    int normal, fine;
 };
 WheelStep wheelStep(ParamKind kind) {
-    if (kind == ParamKind::Gain) return {.5, .1};
-    if (kind == ParamKind::Pan) return {5, 1};
-    return {1, .1};
+    if (kind == ParamKind::Gain) return {5, 1};
+    if (kind == ParamKind::Pan) return {50, 10};
+    return {10, 1};
 }
 
 // ドラッグの位置を進める。n は丸める前の位置、m は普通の量。
@@ -272,8 +273,9 @@ void PartView::onMouseWheelEvent(MouseWheelEvent& event) {
     if (steps == 0) return;
     wheel_ -= steps * kNotch;
     const WheelStep step = wheelStep(findParam(id_)->kind);
-    const double now = normalizedToPlain(id_, getValueNormalized());
-    const float next = snap(plainToNormalized(id_, now + steps * (isFine ? step.fine : step.normal)));
+    // 画面に出ている数字(小数 1 桁)から数える。見えない端数を残すと、下げ切っても端の値に届かない(DESIGN §5.4)
+    const double tenths = std::round(normalizedToPlain(id_, shownValue()) * 10) + steps * (isFine ? step.fine : step.normal);
+    const float next = snap(plainToNormalized(id_, tenths / 10));
     if (next == snap(getValueNormalized())) return;
     onMouseWheelEditing(this);
     send(next);

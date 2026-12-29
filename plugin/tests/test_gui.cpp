@@ -673,6 +673,46 @@ TEST_CASE("ホイール: 音量の下の端から 1 刻み、端では何も伝�
     CHECK(s.text(ParamId::LGain) == "-59.5 dB");
 }
 
+TEST_CASE("ホイール: どの値から回しても、画面の数字が 1 刻みずつ動き、下げ切れば端の値になる") {
+    Owner s;
+    Window w(s.createView());
+    Mouse m{w.frame()};
+    // 小数 2 桁目のある値(ドラッグやオートメーションの後)からも
+    for (double off : {0.0, 0.02, -0.02}) {
+        for (bool isFine : {false, true}) {
+            m.shift(isFine);
+            const int gainStep = isFine ? 1 : 5, delayStep = isFine ? 1 : 10;  // 0.1 の何個ぶんか
+            for (int start = -595; start < 60; start += 5) {
+                CAPTURE(start);
+                CAPTURE(off);
+                CAPTURE(isFine);
+                s.set(ParamId::LGain, start / 10.0 + off);
+                for (int i = 0; i < (start + 600) / gainStep; ++i) m.wheel(center(ParamId::LGain), -1);
+                CHECK(s.get(ParamId::LGain) == 0.0);
+                CHECK(s.text(ParamId::LGain) == "-inf dB");
+            }
+            for (int start = 10; start < 500; start += 10) {
+                CAPTURE(start);
+                CAPTURE(off);
+                CAPTURE(isFine);
+                s.set(ParamId::LDelay, start / 10.0 + off);
+                for (int i = 0; i < start / delayStep; ++i) m.wheel(center(ParamId::LDelay), -1);
+                CHECK(s.get(ParamId::LDelay) == 0.0);
+            }
+        }
+    }
+    m.shift(false);
+    // 四捨五入の境目でも、画面の数字から数える
+    for (double start : {-0.25, -0.75, -3.25, -12.75, 1.25, 2.75}) {
+        CAPTURE(start);
+        s.set(ParamId::LGain, start);
+        double shown = 0;
+        REQUIRE(spn::textToPlain(ParamId::LGain, s.text(ParamId::LGain), 0, shown));
+        m.wheel(center(ParamId::LGain), 1);
+        CHECK(s.text(ParamId::LGain) == spn::plainToText(ParamId::LGain, shown + .5));
+    }
+}
+
 TEST_CASE("ホイール: 1 刻みに満たない分を溜める。部品から出た時と Shift が変わった時に捨てる") {
     Owner s;
     s.set(ParamId::LPan, 0);

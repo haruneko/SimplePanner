@@ -290,7 +290,8 @@ canvas.addEventListener('wheel', e => {
   const steps = Math.trunc(wheel.sum / UNIT);
   if (!steps) return;
   wheel.sum -= steps * UNIT;
-  set(p.param, state[p.param] + steps * WHEEL[KIND[p.param]][e.shiftKey ? 1 : 0]);
+  // 画面に出ている数字(小数 1 桁)から数える。見えない端数を残すと、下げ切っても端の値に届かない。
+  set(p.param, Math.round(state[p.param] * 10 + steps * WHEEL[KIND[p.param]][e.shiftKey ? 1 : 0] * 10) / 10);
 }, { passive: false });
 
 // ---- 右クリックの数値入力(REQUIREMENTS「数値入力」)
