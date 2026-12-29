@@ -205,6 +205,20 @@ CPoint center(ParamId id) {
     return {};
 }
 
+// OS が持つ、左右のボタンの状態を作る。
+void setButtons(bool isLeftDown, bool isRightDown) {
+    // OS が本物の状態を後から書き戻すことがあるので、読んで合うまで書き直す。
+    for (int i = 0; i < 100; ++i) {
+        BYTE keys[256];
+        GetKeyboardState(keys);
+        keys[VK_LBUTTON] = isLeftDown ? 0x80 : 0;
+        keys[VK_RBUTTON] = isRightDown ? 0x80 : 0;
+        SetKeyboardState(keys);
+        if ((GetKeyState(VK_LBUTTON) < 0) == isLeftDown && (GetKeyState(VK_RBUTTON) < 0) == isRightDown) return;
+    }
+    FAIL("ボタンの状態を作れない");
+}
+
 struct Mouse {
     VSTGUI::CFrame& frame;
     double scale = 1.0;
@@ -227,6 +241,7 @@ struct Mouse {
         send(e, at);
     }
     void up(CPoint at) {
+        setButtons(false, false);  // editor は、左が離れたかを OS に聞く。人が本物の左を押していても離れたことにする
         VSTGUI::MouseUpEvent e({}, VSTGUI::MouseButton::Left);
         send(e, at);
     }
@@ -335,20 +350,7 @@ struct RawMouse {
         held = 0;
         sync();
     }
-    void sync() const {
-        const auto isDown = [this](WPARAM button) { return (held & button) != 0; };
-        // OS が本物の状態を後から書き戻すことがあるので、読んで合うまで書き直す。
-        for (int i = 0; i < 100; ++i) {
-            BYTE keys[256];
-            GetKeyboardState(keys);
-            keys[VK_LBUTTON] = isDown(MK_LBUTTON) ? 0x80 : 0;
-            keys[VK_RBUTTON] = isDown(MK_RBUTTON) ? 0x80 : 0;
-            SetKeyboardState(keys);
-            if ((GetKeyState(VK_LBUTTON) < 0) == isDown(MK_LBUTTON) &&
-                (GetKeyState(VK_RBUTTON) < 0) == isDown(MK_RBUTTON)) return;
-        }
-        FAIL("ボタンの状態を作れない");
-    }
+    void sync() const { setButtons((held & MK_LBUTTON) != 0, (held & MK_RBUTTON) != 0); }
     void send(UINT message, CPoint at) const {
         sync();
         SendMessageW(hwnd, message, held, MAKELPARAM(static_cast<int>(at.x * scale), static_cast<int>(at.y * scale)));
