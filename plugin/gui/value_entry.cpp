@@ -1,5 +1,7 @@
 #include "gui/value_entry.h"
 
+#include <imm.h>
+
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -24,6 +26,21 @@ CRect entryRect(ParamId id) {
     return CRect(CPoint(i->x, i->y), CPoint(i->w, i->h));
 }
 
+// 開いている入力欄に、日本語入力の変換中の文字があれば確定させる。
+void completeComposition(CFrame* frame) {
+    const auto window = static_cast<HWND>(frame->getPlatformFrame()->getPlatformRepresentation());
+    const HWND edit = FindWindowExW(window, nullptr, L"EDIT", nullptr);
+    const HIMC context = edit ? ImmGetContext(edit) : nullptr;
+    if (!context) return;
+    if (ImmGetCompositionStringW(context, GCS_COMPSTR, nullptr, 0) > 0) {
+        ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
+        // 確定した文字は WM_CHAR で後から届くので、入力欄が壊される前に受け取らせる。
+        MSG message;
+        while (PeekMessageW(&message, edit, WM_CHAR, WM_CHAR, PM_REMOVE)) DispatchMessageW(&message);
+    }
+    ImmReleaseContext(edit, context);
+}
+
 }  // namespace
 
 EntryEdit::EntryEdit(IControlListener* listener) : CTextEdit(CRect(), listener, -1) {
@@ -44,6 +61,13 @@ void EntryEdit::onKeyboardEvent(KeyboardEvent& event) {
                       (event.virt == VirtualKey::Return || event.virt == VirtualKey::Escape);
     CTextEdit::onKeyboardEvent(event);
     isClosingByKey_ = false;
+}
+
+// どの閉じ方でもここを通り、この後で OS の入力欄の文字が読まれて、入力欄が壊される。
+// 日本語入力の変換中の文字は、確定させないと読まれずに捨てられる。
+void EntryEdit::looseFocus() {
+    if (getPlatformTextEdit() && !isClosingByKey_) completeComposition(getFrame());
+    CTextEdit::looseFocus();
 }
 
 ValueEntry::ValueEntry(Steinberg::Vst::EditController& controller, CViewContainer& root, HWND parent)

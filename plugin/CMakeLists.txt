@@ -27,7 +27,7 @@ add_library(spn_plugin STATIC
   gui/editor.h gui/editor.cpp gui/views.h gui/views.cpp gui/value_entry.h gui/value_entry.cpp
   gui/layout_generated.h)
 target_include_directories(spn_plugin PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(spn_plugin PUBLIC spn_core spn_single_component vstgui_support)
+target_link_libraries(spn_plugin PUBLIC spn_core spn_single_component vstgui_support imm32)
 
 smtg_add_vst3plugin(SimplePanner factory.cpp)
 target_link_libraries(SimplePanner PRIVATE spn_plugin)

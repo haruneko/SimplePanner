@@ -106,8 +106,9 @@ private:
                 return false;
             }
         } else if (event.type == EventType::MouseUp) {
-            // 離れたボタンも buttonState に入っている。2 つ以上ある時は、左がまだ押されているかを OS に聞く。
-            if (hasLeft && !event.buttonState.isLeft() && GetKeyState(VK_LBUTTON) < 0) {
+            // 離れたボタンも buttonState に入っているが、サイドボタンだけは入らない。左だけに見えても
+            // 左が離れたとは限らないので、まだ押されているかを OS に聞く。
+            if (hasLeft && GetKeyState(VK_LBUTTON) < 0) {
                 // この後 VSTGUI が窓のマウスの捕まえを外すので、済んでから捕まえ直す。
                 recapture_ = makeOwned<CVSTGUITimer>(
                     [this](CVSTGUITimer* self) {
@@ -159,6 +160,10 @@ private:
     void onHover(PartView* part) override {
         hovered_ = part;
         if (!grabbed_) showCursor();
+    }
+
+    double valueOf(ParamId id) const override {
+        return getController()->getParamNormalized(static_cast<Steinberg::Vst::ParamID>(id));
     }
 
     bool ignoresWheel() const override { return grabbed_ || (entry_ && entry_->isOpen()); }

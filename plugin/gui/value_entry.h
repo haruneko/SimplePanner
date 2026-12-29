@@ -11,11 +11,12 @@
 
 namespace spn::gui {
 
-// VSTGUI の入力欄に、キーの扱いを 2 点だけ足したもの(DESIGN §5.5「キー」)。
+// VSTGUI の入力欄に、キーの扱い 2 点と、変換中の文字の確定を足したもの(DESIGN §5.5)。
 class EntryEdit final : public VSTGUI::CTextEdit {
 public:
     explicit EntryEdit(VSTGUI::IControlListener* listener);
     void onKeyboardEvent(VSTGUI::KeyboardEvent& event) override;
+    void looseFocus() override;
     // Enter か Esc で閉じるところか。
     bool isClosingByKey() const { return isClosingByKey_; }
 

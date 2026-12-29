@@ -290,7 +290,7 @@ KnobView::KnobView(const CRect& area, IControlListener* listener, PartHost& host
     : PartView(area, listener, host, item.param, kCursorVSize), item_(item) {}
 
 void KnobView::draw(CDrawContext* context) {
-    drawKnob(*context, item_, getValueNormalized());
+    drawKnob(*context, item_, shownValue());
     setDirty(false);
 }
 
@@ -300,7 +300,7 @@ PanView::PanView(const CRect& area, IControlListener* listener, PartHost& host, 
     : PartView(area, listener, host, item.param, kCursorHSize), item_(item) {}
 
 void PanView::draw(CDrawContext* context) {
-    drawPan(*context, item_, getValueNormalized());
+    drawPan(*context, item_, shownValue());
     setDirty(false);
 }
 

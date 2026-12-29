@@ -38,6 +38,8 @@ public:
     // マウスが載っている部品が変わった。どれにも載っていなければ nullptr。
     virtual void onHover(PartView* part) = 0;
     virtual bool ignoresWheel() const = 0;
+    // 今の正規化値。CControl の値は float なので、表示が DAW と食い違うことがある。
+    virtual double valueOf(ParamId id) const = 0;
 };
 
 // ドラッグ、ホイール、ダブルクリックの扱い。どの部品も同じ(REQUIREMENTS「操作」)。
@@ -60,6 +62,9 @@ protected:
 
     // マウスの動きを、つまみの移動量(端から端までが 1)にする。
     virtual double travel(const VSTGUI::CPoint& from, const VSTGUI::CPoint& to) const = 0;
+
+    // 描く値。DAW の表示と入力欄と同じ元から取る。
+    double shownValue() const { return host_.valueOf(id_); }
 
 private:
     void send(float normalized);

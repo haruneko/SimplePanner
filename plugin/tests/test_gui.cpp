@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include <windows.h>
+#include <imm.h>
 
 #include <algorithm>
 #include <cmath>
@@ -353,6 +354,13 @@ struct RawMouse {
         SendMessageW(hwnd, message, held, MAKELPARAM(static_cast<int>(at.x * scale), static_cast<int>(at.y * scale)));
     }
     void move(CPoint at) const { send(WM_MOUSEMOVE, at); }
+    // 親指で押す、戻る / 進むのボタン。
+    void side(UINT message, CPoint at) const {
+        sync();
+        const WPARAM state = message == WM_XBUTTONDOWN ? held | MK_XBUTTON1 : held;
+        SendMessageW(hwnd, message, MAKEWPARAM(state, XBUTTON1),
+                     MAKELPARAM(static_cast<int>(at.x * scale), static_cast<int>(at.y * scale)));
+    }
     void press(WPARAM button, CPoint at) {
         held |= button;
         send(button == MK_LBUTTON ? WM_LBUTTONDOWN : button == MK_RBUTTON ? WM_RBUTTONDOWN : WM_MBUTTONDOWN, at);
@@ -786,6 +794,26 @@ TEST_CASE("掴んでいる間の右ボタンは無視し、ドラッグが続く
     CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
 }
 
+TEST_CASE("掴んでいる間にサイドボタンを押して離しても、ドラッグが続く") {
+    Owner s;
+    Window w(s.createView());
+    RawMouse m{w.child()};
+    const CPoint c = center(ParamId::LDelay);
+    m.press(MK_LBUTTON, c);
+    m.move(c - CPoint(0, 20));
+    m.side(WM_XBUTTONDOWN, c - CPoint(0, 20));
+    m.move(c - CPoint(0, 40));
+    m.side(WM_XBUTTONUP, c - CPoint(0, 40));
+    pump(30);
+    CHECK((GetCapture() == w.child()));
+    m.move(c - CPoint(0, 80));
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(20.0));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bp");
+    m.release(MK_LBUTTON, c - CPoint(0, 80));
+    CHECK((GetCapture() == nullptr));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+}
+
 TEST_CASE("右ボタンを押したまま左を離したら、そこで掴みが終わる") {
     Owner s;
     Window w(s.createView());
@@ -847,6 +875,21 @@ TEST_CASE("絵: 部品ごとに描いた結果が、切り取らずに全部描�
                      {ParamId::RGain, 6}, {ParamId::RPan, 100}, {ParamId::RDelay, 50}};
     for (const State& state : {State{}, kMoved, low, high}) {
         setAll(s, state);
+        const Picture expected = paint(CPoint(layout::kWidth, layout::kHeight), [&](VSTGUI::CDrawContext& c) {
+            spn::gui::drawAll(c, [&](ParamId id) { return s.get(id); });
+        });
+#if !defined(VSTGUI_LIVE_EDITING)  // Debug では SDK の画面編集用のボタンが重なる
+        CHECK(differences(screenshot(w), expected) == 0);
+#endif
+    }
+}
+
+TEST_CASE("絵: 四捨五入の境目の値でも、DAW の表示と同じ数字を出す") {
+    Owner s;
+    Window w(s.createView());
+    for (const auto& [gain, delay] : {std::pair{-3.25, 12.35}, std::pair{0.25, 0.25}, std::pair{-0.05, 49.95}}) {
+        for (ParamId id : {ParamId::LGain, ParamId::RGain}) s.set(id, gain);
+        for (ParamId id : {ParamId::LDelay, ParamId::RDelay}) s.set(id, delay);
         const Picture expected = paint(CPoint(layout::kWidth, layout::kHeight), [&](VSTGUI::CDrawContext& c) {
             spn::gui::drawAll(c, [&](ParamId id) { return s.get(id); });
         });
@@ -1301,6 +1344,39 @@ TEST_CASE("入力欄: Tab では何も起きない。変換が処理したキー
     CHECK(s.handler.edits.empty());
     Entry::key(VK_RETURN);
     CHECK(s.plain(ParamId::LDelay) == doctest::Approx(8.0));
+}
+
+TEST_CASE("入力欄: 日本語入力の変換中に閉じても、打った数字が入る") {
+    Owner s;
+    Window w(s.createView()), other(s.createView());
+    Entry e{w};
+    e.open(ParamId::LDelay);
+    wchar_t composing[] = L"３０";
+    bool isComposing = false;
+    if (HIMC context = ImmGetContext(e.edit())) {
+        ImmSetOpenStatus(context, TRUE);
+        ImmSetCompositionStringW(context, SCS_SETSTR, composing, 2 * sizeof(wchar_t), nullptr, 0);
+        pump(50);  // 変換中になるのは、メッセージが回った後
+        isComposing = ImmGetCompositionStringW(context, GCS_COMPSTR, nullptr, 0) > 0;
+        ImmReleaseContext(e.edit(), context);
+    }
+    if (!isComposing) {
+        MESSAGE("日本語入力が無いので、確かめていない");
+        return;
+    }
+    CHECK(s.handler.edits.empty());
+    SUBCASE("部品の無い所を押す") { e.click(MK_LBUTTON, kNowhere); }
+    SUBCASE("別の部品を右クリック") {
+        e.click(MK_RBUTTON, center(ParamId::RPan));
+        CHECK((e.text() == L"R100"));
+        Entry::key(VK_ESCAPE);
+    }
+    SUBCASE("ほかの窓へ移る") { SetFocus(other.hwnd); }
+    SUBCASE("倍率が変わる") { w.setScale(1.5); }
+    SUBCASE("画面を閉じる") { w.close(); }
+    CHECK(s.plain(ParamId::LDelay) == doctest::Approx(30.0));
+    CHECK(s.handler.kinds(ParamId::LDelay) == "bpe");
+    if (w.view) CHECK(e.isClosed());
 }
 
 TEST_CASE("入力欄: 文字が開いた時のままなら、確定しても何もしない。外から変わった値も残る") {
