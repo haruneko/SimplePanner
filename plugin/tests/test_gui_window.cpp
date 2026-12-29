@@ -530,6 +530,33 @@ TEST(GuiWindow, Wheel_MovesOneUnitPerNotch)
     }
 }
 
+// 横のホイールは、パンだけを回した向きに動かす。向きの決まりごと確かめるため、本物の窓のメッセージを送る
+TEST(GuiWindow, HorizontalWheel_MovesOnlyPanInItsDirection)
+{
+    for (ParameterID id : {kParamLeftPan, kParamRightPan, kParamLeftGain, kParamRightGain, kParamMasterGain,
+                           kParamLeftDelay, kParamRightDelay})
+    {
+        const bool isPan = id == kParamLeftPan || id == kParamRightPan;
+        Panner p;
+        p.set(id, 0.5);
+        Window w(p.createView());
+        const HWND child = GetWindow(w.hwnd, GW_CHILD);
+        ASSERT_NE(child, nullptr);
+        const CPoint c = w.at(id, 0.5, 0.5);
+        const auto tilt = [&](int notches) { // Windows では正が右
+            POINT at{static_cast<LONG>(c.x), static_cast<LONG>(c.y)};
+            ClientToScreen(child, &at);
+            SendMessageW(child, WM_MOUSEHWHEEL, MAKEWPARAM(0, notches * WHEEL_DELTA), MAKELPARAM(at.x, at.y));
+        };
+        tilt(1);
+        EXPECT_NEAR(p.get(id), isPan ? 0.51 : 0.5, 1e-6) << id;
+        tilt(-2);
+        EXPECT_NEAR(p.get(id), isPan ? 0.49 : 0.5, 1e-6) << id;
+        runMessages(800);
+        EXPECT_EQ(p.handler.kinds(id), isPan ? "bpe" : "") << id; // 動かないなら操作とも伝えない
+    }
+}
+
 TEST(GuiWindow, LinkButton_FastClicksToggleEachTime)
 {
     Panner p;

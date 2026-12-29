@@ -60,7 +60,7 @@ plugin
 - ホストからの変化は `SimplePannerController::setParamNormalized` に来る。ここから、開いている画面全部の `updateParameter` を呼ぶ。
 - 画面の操作は `controlBeginEdit` → `valueChanged` → `controlEndEdit`。VSTGUI は同じ通知を CFrame からも送るので、そちら(`beginEdit` / `endEdit`)は空にして二重に伝えない。
 - つまみは `FineKnob`。VSTGUI の CKnob は円を描くドラッグで Shift を無視するので、Shift があれば直線のドラッグに切り替える。
-- パンは `WheelSlider`。VSTGUI の横のスライダーは横のホイールにしか反応しないので、縦の回転を横に読み替える。ホイールの 1 目盛りの量(`setWheelInc`)は、VSTGUI の既定(範囲の 10%)では粗いので部品ごとに決める。
+- パンは `WheelSlider`。VSTGUI の横のスライダーは横のホイールにしか反応しないので、縦の回転を横に読み替える。横の回転は、VSTGUI が左右を逆に扱うので向きを直す。つまみの上の横の回転は、値が動かないのに操作の始まりと終わりだけがホストに伝わるので、`FineKnob` で無視する。ホイールの 1 目盛りの量(`setWheelInc`)は、VSTGUI の既定(範囲の 10%)では粗いので部品ごとに決める。
 - VSTGUI の部品は、クリックされるとキー入力を受けて矢印や Enter で値を変える。どの部品も `setWantsFocus(false)` で受けないようにする。
 - Link は画面だけが扱う。つかんだ時に動かす相手を決め(`Gesture`)、離すまで変えない。ホイールの操作は最後に回してから 500 ms 続くので、同じパラメータを動かす操作が重なりうる。ホストには、最初の操作で始まりを、最後の操作で終わりを伝える。閉じるときに途中の操作があれば終わりを伝える。
 

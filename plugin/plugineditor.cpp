@@ -29,6 +29,13 @@ public:
             state |= kAlt;
         return CKnob::onMouseDown(where, state);
     }
+
+    void onMouseWheelEvent(MouseWheelEvent& event) SMTG_OVERRIDE
+    {
+        // VSTGUI は横のホイールでも、値を動かさずに操作の始まりと終わりだけを伝えてしまう
+        if (event.deltaY != 0.)
+            CKnob::onMouseWheelEvent(event);
+    }
 };
 
 //------------------------------------------------------------------------
@@ -41,9 +48,9 @@ public:
 
     void onMouseWheelEvent(MouseWheelEvent& event) SMTG_OVERRIDE
     {
-        // VSTGUI の横のスライダーは deltaX だけを見て、正の向きを左とする。向こうへ回したら右へ動かす
-        if (event.deltaX == 0.)
-            event.deltaX = -event.deltaY;
+        // VSTGUI の横のスライダーは deltaX だけを見て、正の向きを左とする。
+        // 右へ回したときも、向こうへ回したときも、右へ動かす
+        event.deltaX = -(event.deltaX != 0. ? event.deltaX : event.deltaY);
         CSlider::onMouseWheelEvent(event);
     }
 };
