@@ -5,7 +5,7 @@
 左右それぞれの音量、定位、ショートディレイを決められる、シンプルな VSTfx です。
 左右のハース効果とかを含めて、簡単に操作する方法がないので作りました。
 
-<!-- 画面写真の置き場所: docs/images/screen.png。撮ったらこの行を ![SimplePanner の画面](docs/images/screen.png) に替える -->
+![SimplePanner の画面](docs/images/screen.png)
 
 このソフトウェアは As-Is で提供されるものです。不具合などがあったら言ってくれたら直すかもしれませんが、
 Claude などの AI を買ってソースコードからお直しいただいた方が確実かと思われます。
