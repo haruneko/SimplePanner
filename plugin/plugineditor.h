@@ -51,6 +51,7 @@ private:
     };
     std::vector<Vst::ParamID> targetsOf(Vst::ParamID tag);
     void finishGesture(size_t index);
+    bool isInGesture(Vst::ParamID id) const;
     CControl* controlFor(Vst::ParamID tag) const;
 
     std::vector<Gesture> mGestures;

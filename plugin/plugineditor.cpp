@@ -476,16 +476,16 @@ bool SimplePannerEditor::createUI()
 
     // Link L/R Gain Toggle Button (80x25px)
     CRect linkToggleRect(350, 60, 430, 85);
-    mLinkToggle = new CTextButton(linkToggleRect, this, kParamLinkGain, "LINKED", CTextButton::kOnOffStyle);
+    mLinkToggle = new CTextButton(linkToggleRect, this, kParamLinkGain, "", CTextButton::kOnOffStyle);
 
     // OFF state styling (UNLINKED)
     mLinkToggle->setTextColor(CColor(200, 200, 200, 255)); // Light gray text when OFF
-    CGradient* gradientOff = CGradient::create(0.0, 1.0, CColor(96, 96, 96, 255), CColor(96, 96, 96, 255)); // #606060
+    auto gradientOff = VSTGUI::owned(CGradient::create(0.0, 1.0, CColor(96, 96, 96, 255), CColor(96, 96, 96, 255))); // #606060
     mLinkToggle->setGradient(gradientOff);
 
     // ON state styling (LINKED)
     mLinkToggle->setTextColorHighlighted(CColor(255, 255, 255, 255)); // White text when ON
-    CGradient* gradientOn = CGradient::create(0.0, 1.0, CColor(76, 175, 80, 255), CColor(76, 175, 80, 255)); // #4CAF50 Green
+    auto gradientOn = VSTGUI::owned(CGradient::create(0.0, 1.0, CColor(76, 175, 80, 255), CColor(76, 175, 80, 255))); // #4CAF50 Green
     mLinkToggle->setGradientHighlighted(gradientOn);
 
     mLinkToggle->setFrameWidth(1.0);
@@ -495,12 +495,8 @@ bool SimplePannerEditor::createUI()
 
     masterGroup->addView(mLinkToggle);
 
-    // Initialize Link Toggle state
-    if (getController())
-    {
-        float linkValue = getController()->getParamNormalized(kParamLinkGain);
-        mLinkToggle->setValue(linkValue);
-    }
+    // Initialize Link Toggle state and title
+    updateParameter(kParamLinkGain);
 
     return true;
 }
@@ -510,7 +506,8 @@ bool SimplePannerEditor::createUI()
 //------------------------------------------------------------------------
 std::vector<Vst::ParamID> SimplePannerEditor::targetsOf(Vst::ParamID tag)
 {
-    const bool isLinked = getController() && getController()->getParamNormalized(kParamLinkGain) >= 0.5;
+    const bool isLinked =
+        getController() && isLinkOn(static_cast<float>(getController()->getParamNormalized(kParamLinkGain)));
     if (isLinked && tag == kParamLeftGain)
         return {kParamLeftGain, kParamRightGain};
     if (isLinked && tag == kParamRightGain)
@@ -556,9 +553,11 @@ void SimplePannerEditor::controlBeginEdit(CControl* control)
     // Notify controller that parameter editing has begun
     // This is important for DAW automation recording
     const auto tag = static_cast<Vst::ParamID>(control->getTag());
-    mGestures.push_back({tag, targetsOf(tag)});
-    for (Vst::ParamID id : mGestures.back().targets)
-        getController()->beginEdit(id);
+    const Gesture gesture{tag, targetsOf(tag)};
+    for (Vst::ParamID id : gesture.targets)
+        if (!isInGesture(id)) // 重なった操作は、ホストにはまとめて 1 回と伝える
+            getController()->beginEdit(id);
+    mGestures.push_back(gesture);
 }
 
 //------------------------------------------------------------------------
@@ -586,10 +585,20 @@ void SimplePannerEditor::finishGesture(size_t index)
     mGestures.erase(mGestures.begin() + static_cast<std::ptrdiff_t>(index));
     for (Vst::ParamID id : gesture.targets)
     {
-        if (getController())
+        if (getController() && !isInGesture(id))
             getController()->endEdit(id);
         updateParameter(id); // 操作中に見送ったホストからの変更を反映する
     }
+}
+
+//------------------------------------------------------------------------
+bool SimplePannerEditor::isInGesture(Vst::ParamID id) const
+{
+    for (const Gesture& gesture : mGestures)
+        for (Vst::ParamID target : gesture.targets)
+            if (target == id)
+                return true;
+    return false;
 }
 
 //------------------------------------------------------------------------
@@ -619,7 +628,9 @@ void SimplePannerEditor::updateParameter(Vst::ParamID tag)
     // 利用者がつかんでいる部品は動かさない
     if (!control->isEditing())
     {
-        const auto value = static_cast<float>(getController()->getParamNormalized(tag));
+        auto value = static_cast<float>(getController()->getParamNormalized(tag));
+        if (tag == kParamLinkGain) // ボタンは途中の値を OFF の色で描くので、0 か 1 にして渡す
+            value = isLinkOn(value) ? 1.0f : 0.0f;
         if (control->getValueNormalized() != value)
         {
             control->setValueNormalized(value);
@@ -682,6 +693,11 @@ void SimplePannerEditor::updateValueDisplay(Vst::ParamID tag)
             text = formatGainValue(normalized);
             if (mMasterGainLabel)
                 mMasterGainLabel->setText(text.c_str());
+            break;
+
+        case kParamLinkGain:
+            if (mLinkToggle)
+                mLinkToggle->setTitle(isLinkOn(normalized) ? "LINKED" : "UNLINKED");
             break;
 
         default:

@@ -79,7 +79,7 @@ std::string formatParameter(ParameterID id, float normalized)
         case kParamMasterGain: return formatGainValue(normalized);
         case kParamLeftDelay:
         case kParamRightDelay: return formatDelayValue(normalized);
-        case kParamLinkGain: return normalized >= 0.5f ? "On" : "Off";
+        case kParamLinkGain: return isLinkOn(normalized) ? "On" : "Off";
         default: return {};
     }
 }

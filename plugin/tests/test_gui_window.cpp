@@ -169,7 +169,28 @@ struct Mouse
         e.modifiers = modifiers;
         frame.dispatchEvent(e);
     }
+    void wheel(CPoint at, double delta)
+    {
+        VSTGUI::MouseWheelEvent e;
+        e.mousePosition = at;
+        e.deltaY = delta;
+        e.modifiers = modifiers;
+        frame.dispatchEvent(e);
+    }
 };
+
+// VSTGUI はホイールの操作を、最後に回してから 500 ms 後にタイマーで終える
+void runMessages(DWORD milliseconds)
+{
+    const ULONGLONG end = GetTickCount64() + milliseconds;
+    while (GetTickCount64() < end)
+    {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+            DispatchMessageW(&msg);
+        Sleep(5);
+    }
+}
 
 struct Panner
 {
@@ -310,6 +331,29 @@ TEST(GuiWindow, LinkOn_BothLabelsFollow)
     EXPECT_EQ(w.labels("+0.0 dB"), 3);
 }
 
+// ホイールの操作が終わらないうちに、もう片方をつかむ
+TEST(GuiWindow, LinkOn_WheelThenDragOther_StaysOneEditUntilRelease)
+{
+    Panner p;
+    p.set(kParamLinkGain, 1.0);
+    Window w(p.createView());
+    Mouse m{w.frame()};
+    m.wheel(w.at(kParamLeftGain, 0.5, 0.5), -1);
+    m.down(w.at(kParamRightGain, 0.1, 0.5));
+    m.move(w.at(kParamRightGain, 0.5, 0.1));
+    runMessages(800);
+    EXPECT_FALSE(w.control(kParamLeftGain)->isEditing()); // ホイールの操作は終わった
+    for (ParameterID id : {kParamLeftGain, kParamRightGain})
+    {
+        EXPECT_EQ(p.handler.kinds(id), "bp") << id; // つかんでいる間は終わりを伝えない
+        EXPECT_NEAR(w.control(id)->getValueNormalized(), p.get(id), 1e-6) << id;
+    }
+    m.move(w.at(kParamRightGain, 0.9, 0.5));
+    m.up(w.at(kParamRightGain, 0.9, 0.5));
+    for (ParameterID id : {kParamLeftGain, kParamRightGain})
+        EXPECT_EQ(p.handler.kinds(id), "bpe") << id;
+}
+
 TEST(GuiWindow, LinkOff_GainsAreIndependent)
 {
     Panner p;
@@ -436,6 +480,44 @@ TEST(GuiWindow, LinkButton_FastClicksToggleEachTime)
     m.down(c, 2);
     m.up(c);
     EXPECT_EQ(p.get(kParamLinkGain), 1.0);
+}
+
+// ホストは Link に途中の値も書ける。0.5 以上が On(ホストの一覧の文字、ゲインの動きと同じ)
+TEST(GuiWindow, LinkButton_ShowsWhatLinkDoes)
+{
+    for (double stored : {0.0, 0.3, 0.5, 0.7, 1.0})
+    {
+        const bool isOn = stored >= 0.5;
+        Panner p;
+        p.set(kParamLinkGain, stored);
+        Window opened(p.createView()); // 開いた時点の値
+        p.set(kParamLinkGain, isOn ? 0.0 : 1.0);
+        Window w(p.createView()); // 開いた後に変わった値
+        p.set(kParamLinkGain, stored);
+        for (Window* window : {&opened, &w})
+        {
+            auto* button = dynamic_cast<VSTGUI::CTextButton*>(window->control(kParamLinkGain));
+            ASSERT_NE(button, nullptr);
+            EXPECT_EQ(button->getValue(), isOn ? 1.0f : 0.0f) << stored;
+            EXPECT_EQ(button->getTitle().getString(), isOn ? "LINKED" : "UNLINKED") << stored;
+        }
+        Mouse m{w.frame()};
+        m.down(w.at(kParamLinkGain, 0.5, 0.5));
+        m.up(w.at(kParamLinkGain, 0.5, 0.5));
+        EXPECT_EQ(p.get(kParamLinkGain), isOn ? 0.0 : 1.0) << stored;
+        auto* button = dynamic_cast<VSTGUI::CTextButton*>(w.control(kParamLinkGain));
+        EXPECT_EQ(button->getTitle().getString(), isOn ? "UNLINKED" : "LINKED") << stored;
+    }
+}
+
+TEST(GuiWindow, LinkButton_OwnsItsGradientsAlone)
+{
+    Panner p;
+    Window w(p.createView());
+    auto* button = dynamic_cast<VSTGUI::CTextButton*>(w.control(kParamLinkGain));
+    ASSERT_NE(button, nullptr);
+    EXPECT_EQ(button->getGradient()->getNbReference(), 1); // 多いと、閉じても残る
+    EXPECT_EQ(button->getGradientHighlighted()->getNbReference(), 1);
 }
 
 TEST(GuiWindow, HostChangeDuringDrag_DoesNotMoveTheHeldControl)

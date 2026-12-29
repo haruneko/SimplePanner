@@ -59,7 +59,7 @@ plugin
 - ホストからの変化は `SimplePannerController::setParamNormalized` に来る。ここから、開いている画面全部の `updateParameter` を呼ぶ。
 - 画面の操作は `controlBeginEdit` → `valueChanged` → `controlEndEdit`。VSTGUI は同じ通知を CFrame からも送るので、そちら(`beginEdit` / `endEdit`)は空にして二重に伝えない。
 - つまみは `FineKnob`。VSTGUI の CKnob は円を描くドラッグで Shift を無視するので、Shift があれば直線のドラッグに切り替える。
-- Link は画面だけが扱う。つかんだ時に動かす相手を決め(`Gesture`)、離すまで変えない。閉じるときに途中の操作があれば終わりを伝える。
+- Link は画面だけが扱う。つかんだ時に動かす相手を決め(`Gesture`)、離すまで変えない。ホイールの操作は最後に回してから 500 ms 続くので、同じパラメータを動かす操作が重なりうる。ホストには、最初の操作で始まりを、最後の操作で終わりを伝える。閉じるときに途中の操作があれば終わりを伝える。
 
 ## 4. ビルド
 
