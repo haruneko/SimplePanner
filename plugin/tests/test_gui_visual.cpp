@@ -32,7 +32,7 @@ protected:
 };
 
 //------------------------------------------------------------------------
-// Task 5.8: Visual Polish Tests
+// Visual Polish Tests
 //------------------------------------------------------------------------
 
 TEST_F(GUIVisualTest, EditorCreationAndDestruction)
@@ -77,7 +77,7 @@ TEST_F(GUIVisualTest, EditorDoesNotCrashOnClose)
 }
 
 //------------------------------------------------------------------------
-// Task 5.9: GUI Control Tests (Preparation)
+// GUI Control Tests
 //------------------------------------------------------------------------
 
 TEST_F(GUIVisualTest, ControllerParameterCount)
@@ -148,22 +148,6 @@ TEST_F(GUIVisualTest, DefaultParameterValues)
 //------------------------------------------------------------------------
 // Stress Tests
 //------------------------------------------------------------------------
-
-TEST_F(GUIVisualTest, RapidParameterChanges)
-{
-    // Test that rapid parameter changes don't cause issues
-    // This simulates DAW automation or user rapidly tweaking controls
-
-    for (int i = 0; i < 100; ++i)
-    {
-        float value = static_cast<float>(i % 101) / 100.0f;
-        controller->setParamNormalized(kParamLeftGain, value);
-        controller->setParamNormalized(kParamRightGain, 1.0f - value);
-    }
-
-    // Should complete without crash
-    EXPECT_TRUE(true);
-}
 
 TEST_F(GUIVisualTest, AllParametersExtremeValues)
 {

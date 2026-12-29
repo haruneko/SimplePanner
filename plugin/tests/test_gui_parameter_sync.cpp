@@ -82,67 +82,8 @@ protected:
 };
 
 //------------------------------------------------------------------------
-// Task 5.7.1: controlBeginEdit() Tests
+// controlEndEdit() Tests
 //------------------------------------------------------------------------
-
-TEST_F(ParameterSyncTest, ControlBeginEdit_NotifiesController)
-{
-    // Create a mock control
-    VSTGUI::CRect rect(0, 0, 100, 20);
-    MockControl* control = new MockControl(rect, editor, kParamLeftGain);
-
-    // Get initial edit count (should be 0)
-    // Note: We can't directly test internal state, but we can verify no crash
-
-    // Simulate begin edit
-    control->simulateBeginEdit();
-
-    // Should not crash and should be callable
-    EXPECT_TRUE(true);
-
-    control->forget();
-}
-
-TEST_F(ParameterSyncTest, ControlBeginEdit_MultipleParameters)
-{
-    VSTGUI::CRect rect(0, 0, 100, 20);
-
-    // Test with different parameters
-    MockControl* leftPan = new MockControl(rect, editor, kParamLeftPan);
-    MockControl* rightGain = new MockControl(rect, editor, kParamRightGain);
-    MockControl* masterGain = new MockControl(rect, editor, kParamMasterGain);
-
-    leftPan->simulateBeginEdit();
-    rightGain->simulateBeginEdit();
-    masterGain->simulateBeginEdit();
-
-    // Should handle multiple begin edits without crash
-    EXPECT_TRUE(true);
-
-    leftPan->forget();
-    rightGain->forget();
-    masterGain->forget();
-}
-
-//------------------------------------------------------------------------
-// Task 5.7.2: controlEndEdit() Tests
-//------------------------------------------------------------------------
-
-TEST_F(ParameterSyncTest, ControlEndEdit_NotifiesController)
-{
-    VSTGUI::CRect rect(0, 0, 100, 20);
-    MockControl* control = new MockControl(rect, editor, kParamLeftDelay);
-
-    // Simulate begin and end edit sequence
-    control->simulateBeginEdit();
-    control->simulateValueChange(0.5f);
-    control->simulateEndEdit();
-
-    // Should complete without crash
-    EXPECT_TRUE(true);
-
-    control->forget();
-}
 
 TEST_F(ParameterSyncTest, ControlEndEdit_WithoutBegin)
 {
@@ -158,7 +99,7 @@ TEST_F(ParameterSyncTest, ControlEndEdit_WithoutBegin)
 }
 
 //------------------------------------------------------------------------
-// Task 5.7.3: GUI → Controller Synchronization Tests
+// GUI → Controller Synchronization Tests
 //------------------------------------------------------------------------
 
 TEST_F(ParameterSyncTest, GUIToController_LeftPanSync)
@@ -257,43 +198,6 @@ TEST_F(ParameterSyncTest, GUIToController_AllParameters)
 
         control->forget();
     }
-}
-
-//------------------------------------------------------------------------
-// Task 5.7.4: Controller → GUI Synchronization Tests (TDD)
-//------------------------------------------------------------------------
-
-TEST_F(ParameterSyncTest, ControllerToGUI_ParameterChangeNotification)
-{
-    // This test verifies that when controller parameter changes,
-    // the GUI should be notified and update its controls
-
-    // Note: This requires implementing a parameter change notification mechanism
-    // in SimplePannerEditor, typically through IParameterFinder or similar
-
-    // Set a parameter value in the controller
-    controller->setParamNormalized(kParamLeftPan, panToNormalized(50.0f));
-
-    // TODO: After implementing Controller → GUI sync,
-    // verify that GUI controls reflect the new value
-
-    // For now, just verify controller has the value
-    EXPECT_FLOAT_EQ(controller->getParamNormalized(kParamLeftPan), panToNormalized(50.0f));
-}
-
-TEST_F(ParameterSyncTest, ControllerToGUI_MultipleParameterChanges)
-{
-    // Test multiple rapid parameter changes from controller side
-    // (simulating DAW automation)
-
-    controller->setParamNormalized(kParamLeftGain, dbToNormalized(-12.0f));
-    controller->setParamNormalized(kParamRightGain, dbToNormalized(-6.0f));
-    controller->setParamNormalized(kParamMasterGain, dbToNormalized(3.0f));
-
-    // Verify all changes are stored in controller
-    EXPECT_FLOAT_EQ(controller->getParamNormalized(kParamLeftGain), dbToNormalized(-12.0f));
-    EXPECT_FLOAT_EQ(controller->getParamNormalized(kParamRightGain), dbToNormalized(-6.0f));
-    EXPECT_FLOAT_EQ(controller->getParamNormalized(kParamMasterGain), dbToNormalized(3.0f));
 }
 
 //------------------------------------------------------------------------

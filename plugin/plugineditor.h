@@ -4,6 +4,8 @@
 #include "vstgui/vstgui.h"
 #include "plugids.h"
 
+#include <vector>
+
 namespace Steinberg {
 namespace SimplePanner {
 
@@ -27,12 +29,32 @@ public:
     void controlBeginEdit(CControl* control) SMTG_OVERRIDE;
     void controlEndEdit(CControl* control) SMTG_OVERRIDE;
 
+    // CFrame からも同じ通知が来る。ホストへは controlBeginEdit / controlEndEdit から 1 回だけ伝える
+    void beginEdit(VSTGUI_INT32) SMTG_OVERRIDE {}
+    void endEdit(VSTGUI_INT32) SMTG_OVERRIDE {}
+
+    // パラメータの今の値を、部品と文字に反映する。ホストには何も伝えない
+    void updateParameter(Vst::ParamID tag);
+
 protected:
     //--- GUI Creation -------------------
     bool createUI();
     void updateValueDisplay(Vst::ParamID tag);
 
 private:
+    //--- Editing ------------------------
+    // 1 回の操作(つかんでから離すまで)と、それで動かすパラメータ。Link が ON のゲインは左右の 2 つ
+    struct Gesture
+    {
+        Vst::ParamID tag;
+        std::vector<Vst::ParamID> targets;
+    };
+    std::vector<Vst::ParamID> targetsOf(Vst::ParamID tag);
+    void finishGesture(size_t index);
+    CControl* controlFor(Vst::ParamID tag) const;
+
+    std::vector<Gesture> mGestures;
+
     //--- GUI Controls -------------------
     CSlider* mLeftPanSlider;
     CSlider* mRightPanSlider;

@@ -35,6 +35,14 @@ SimplePannerEditor::SimplePannerEditor(void* controller)
     // Set editor size
     ViewRect viewRect(0, 0, kEditorWidth, kEditorHeight);
     setRect(viewRect);
+
+    // ダブルクリックか Ctrl+クリックで初期値に戻す(VSTGUI の既定は Ctrl+クリックだけ)。
+    // ボタンの素早い 2 回目のクリックは、普通のクリックとして扱う
+    CControl::CheckDefaultValueEventFunc = [](CControl* control, MouseDownEvent& event) {
+        const bool isDial = dynamic_cast<CKnobBase*>(control) || dynamic_cast<CSliderBase*>(control);
+        return isDial && event.buttonState.isLeft() &&
+               (event.clickCount == 2 || event.modifiers.is(ModifierKey::Control));
+    };
 }
 
 //------------------------------------------------------------------------
@@ -82,6 +90,10 @@ bool PLUGIN_API SimplePannerEditor::open(void* parent, const PlatformType& platf
 //------------------------------------------------------------------------
 void PLUGIN_API SimplePannerEditor::close()
 {
+    // 操作の途中で閉じられても、操作の終わりをホストに伝える
+    while (!mGestures.empty())
+        finishGesture(mGestures.size() - 1);
+
     // Clear control pointers (CFrame will handle deletion)
     mLeftPanSlider = nullptr;
     mRightPanSlider = nullptr;
@@ -472,30 +484,43 @@ bool SimplePannerEditor::createUI()
 }
 
 //------------------------------------------------------------------------
+// Link が ON なら、片方のゲインの操作で両方を動かす
+//------------------------------------------------------------------------
+std::vector<Vst::ParamID> SimplePannerEditor::targetsOf(Vst::ParamID tag)
+{
+    const bool isLinked = getController() && getController()->getParamNormalized(kParamLinkGain) >= 0.5;
+    if (isLinked && tag == kParamLeftGain)
+        return {kParamLeftGain, kParamRightGain};
+    if (isLinked && tag == kParamRightGain)
+        return {kParamRightGain, kParamLeftGain};
+    return {tag};
+}
+
+//------------------------------------------------------------------------
 // valueChanged - from IControlListener
 //------------------------------------------------------------------------
 void SimplePannerEditor::valueChanged(CControl* control)
 {
-    if (!control)
+    if (!control || !getController())
         return;
 
-    // Get the parameter tag
-    int32 tag = control->getTag();
+    const auto tag = static_cast<Vst::ParamID>(control->getTag());
+    const float value = control->getValueNormalized();
 
-    // Get the normalized value
-    float value = control->getValueNormalized();
+    // 操作の途中で Link が切り替わっても、つかんだ時の組のまま動かす
+    std::vector<Vst::ParamID> targets;
+    for (const Gesture& gesture : mGestures)
+        if (gesture.tag == tag)
+            targets = gesture.targets;
+    if (targets.empty())
+        targets = targetsOf(tag);
 
-    // Update the controller through VSTGUIEditor's performEdit
-    // This automatically handles beginEdit/performEdit/endEdit
-    if (getController())
+    // setParamNormalized が画面に、performEdit がホストと音に伝える
+    for (Vst::ParamID id : targets)
     {
-        // VSTGUIEditor provides performEdit which handles the full edit cycle
-        getController()->setParamNormalized(tag, value);
-        getController()->performEdit(tag, value);
+        getController()->setParamNormalized(id, value);
+        getController()->performEdit(id, value);
     }
-
-    // Update value display
-    updateValueDisplay(tag);
 }
 
 //------------------------------------------------------------------------
@@ -503,18 +528,15 @@ void SimplePannerEditor::valueChanged(CControl* control)
 //------------------------------------------------------------------------
 void SimplePannerEditor::controlBeginEdit(CControl* control)
 {
-    if (!control)
+    if (!control || !getController())
         return;
-
-    // Get the parameter tag
-    int32 tag = control->getTag();
 
     // Notify controller that parameter editing has begun
     // This is important for DAW automation recording
-    if (getController())
-    {
-        getController()->beginEdit(tag);
-    }
+    const auto tag = static_cast<Vst::ParamID>(control->getTag());
+    mGestures.push_back({tag, targetsOf(tag)});
+    for (Vst::ParamID id : mGestures.back().targets)
+        getController()->beginEdit(id);
 }
 
 //------------------------------------------------------------------------
@@ -525,15 +547,64 @@ void SimplePannerEditor::controlEndEdit(CControl* control)
     if (!control)
         return;
 
-    // Get the parameter tag
-    int32 tag = control->getTag();
-
-    // Notify controller that parameter editing has ended
-    // This is important for DAW automation recording
-    if (getController())
+    for (size_t i = 0; i < mGestures.size(); ++i)
     {
-        getController()->endEdit(tag);
+        if (mGestures[i].tag == static_cast<Vst::ParamID>(control->getTag()))
+        {
+            finishGesture(i);
+            return;
+        }
     }
+}
+
+//------------------------------------------------------------------------
+void SimplePannerEditor::finishGesture(size_t index)
+{
+    const Gesture gesture = mGestures[index];
+    mGestures.erase(mGestures.begin() + static_cast<std::ptrdiff_t>(index));
+    for (Vst::ParamID id : gesture.targets)
+    {
+        if (getController())
+            getController()->endEdit(id);
+        updateParameter(id); // 操作中に見送ったホストからの変更を反映する
+    }
+}
+
+//------------------------------------------------------------------------
+CControl* SimplePannerEditor::controlFor(Vst::ParamID tag) const
+{
+    switch (tag)
+    {
+        case kParamLeftPan: return mLeftPanSlider;
+        case kParamLeftGain: return mLeftGainKnob;
+        case kParamLeftDelay: return mLeftDelayKnob;
+        case kParamRightPan: return mRightPanSlider;
+        case kParamRightGain: return mRightGainKnob;
+        case kParamRightDelay: return mRightDelayKnob;
+        case kParamMasterGain: return mMasterGainKnob;
+        case kParamLinkGain: return mLinkToggle;
+        default: return nullptr;
+    }
+}
+
+//------------------------------------------------------------------------
+void SimplePannerEditor::updateParameter(Vst::ParamID tag)
+{
+    CControl* control = controlFor(tag);
+    if (!control || !getController())
+        return;
+
+    // 利用者がつかんでいる部品は動かさない
+    if (!control->isEditing())
+    {
+        const auto value = static_cast<float>(getController()->getParamNormalized(tag));
+        if (control->getValueNormalized() != value)
+        {
+            control->setValueNormalized(value);
+            control->invalid();
+        }
+    }
+    updateValueDisplay(tag);
 }
 
 //------------------------------------------------------------------------
@@ -544,10 +615,8 @@ void SimplePannerEditor::updateValueDisplay(Vst::ParamID tag)
     if (!getController())
         return;
 
-    float normalized = getController()->getParamNormalized(tag);
+    const auto normalized = static_cast<float>(getController()->getParamNormalized(tag));
     std::string text;
-
-    // TODO: Update specific labels based on tag
 
     switch (tag)
     {
