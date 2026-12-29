@@ -236,6 +236,13 @@ float PartView::snap(double normalized) const {
     return static_cast<float>(plainToNormalized(id_, normalizedToPlain(id_, normalized)));
 }
 
+// CControl は「Ctrl + 左で初期値に戻す」聞き手を自分に付けていて、部品より先に押下を取る。
+// 要求に無い操作なので、押下は聞き手に回さず部品が受ける(DESIGN §5.4)。
+void PartView::dispatchEvent(Event& event) {
+    if (event.type == EventType::MouseDown) onMouseDownEvent(castMouseDownEvent(event));
+    else CControl::dispatchEvent(event);
+}
+
 void PartView::onMouseDownEvent(MouseDownEvent& event) {
     if (!event.buttonState.isLeft()) return;
     finishEdit();

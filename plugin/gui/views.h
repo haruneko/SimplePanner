@@ -51,6 +51,7 @@ public:
     ParamId id() const { return id_; }
     VSTGUI::CCursorType cursor() const { return cursor_; }
 
+    void dispatchEvent(VSTGUI::Event& event) override;
     void onMouseDownEvent(VSTGUI::MouseDownEvent& event) override;
     void onMouseWheelEvent(VSTGUI::MouseWheelEvent& event) override;
     void onMouseEnterEvent(VSTGUI::MouseEnterEvent& event) override;

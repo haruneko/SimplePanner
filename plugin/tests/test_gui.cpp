@@ -507,6 +507,32 @@ TEST_CASE("押して離すだけでは、値も通知も動かない。Pan の�
     CHECK(s.handler.edits.empty());
 }
 
+TEST_CASE("Ctrl や Alt を押しながらでも、押しただけでは変わらず、ドラッグは普通に効く") {
+    using VSTGUI::ModifierKey;
+    for (const ModifierKey key : {ModifierKey::Control, ModifierKey::Alt, ModifierKey::Super}) {
+        CAPTURE(static_cast<int>(key));
+        Owner s;
+        setAll(s, kMoved);
+        Window w(s.createView());
+        Mouse m{w.frame()};
+        m.modifiers.add(key);
+        for (const auto& [id, plain] : kMoved) {
+            CAPTURE(static_cast<int>(id));
+            const CPoint at = center(id);
+            CHECK(m.down(at));
+            m.up(at);
+            CHECK(s.plain(id) == doctest::Approx(plain));
+        }
+        CHECK(s.handler.edits.empty());
+        const CPoint c = center(ParamId::RDelay);
+        m.down(c);
+        m.move(c + CPoint(0, 40));
+        m.up(c);
+        CHECK(s.plain(ParamId::RDelay) == doctest::Approx(27.0));
+        CHECK(s.handler.kinds(ParamId::RDelay) == "bpe");
+    }
+}
+
 TEST_CASE("Pan: 1 段に満たない動きでは、どの段から始めても何も伝えない") {
     Owner s;
     Window w(s.createView());
