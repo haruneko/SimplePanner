@@ -22,7 +22,8 @@ add_library(spn_single_component STATIC
 target_link_libraries(spn_single_component PUBLIC sdk)
 
 # プラグイン本体とテストで同じものを使う
-add_library(spn_plugin STATIC ids.h plugin.h plugin.cpp process_block.h process_block.cpp)
+add_library(spn_plugin STATIC
+  ids.h plugin.h plugin.cpp process_block.h process_block.cpp state.h state.cpp)
 target_include_directories(spn_plugin PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(spn_plugin PUBLIC spn_core spn_single_component)
 
@@ -30,15 +31,19 @@ smtg_add_vst3plugin(SimplePanner factory.cpp)
 target_link_libraries(SimplePanner PRIVATE spn_plugin)
 target_compile_definitions(SimplePanner PRIVATE SPN_VERSION="${PROJECT_VERSION}")
 
+add_library(spn_memory_stream STATIC "${VST3_SDK_DIR}/public.sdk/source/common/memorystream.cpp")
+target_link_libraries(spn_memory_stream PUBLIC sdk_common)
+
 add_library(spn_module_loader STATIC
   "${VST3_SDK_DIR}/public.sdk/source/vst/hosting/module_win32.cpp")
 target_link_libraries(spn_module_loader PUBLIC sdk_hosting)
 
 add_executable(spn_plugin_tests
-  tests/main.cpp tests/test_plugin.cpp
+  tests/main.cpp tests/host.h tests/test_plugin.cpp tests/test_process.cpp tests/test_state.cpp
   "${PROJECT_SOURCE_DIR}/core/tests/alloc_counter.h"
   "${PROJECT_SOURCE_DIR}/core/tests/alloc_counter.cpp")
-target_link_libraries(spn_plugin_tests PRIVATE spn_plugin sdk_hosting spn_module_loader)
+target_link_libraries(spn_plugin_tests PRIVATE spn_plugin sdk_hosting
+  spn_memory_stream spn_module_loader)
 target_include_directories(spn_plugin_tests PRIVATE "${PROJECT_SOURCE_DIR}/core/tests")
 target_include_directories(spn_plugin_tests SYSTEM PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest")

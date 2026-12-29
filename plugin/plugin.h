@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <atomic>
+
 #include "public.sdk/source/vst/vstsinglecomponenteffect.h"
 #include "spn/panner.h"
 
@@ -14,10 +17,27 @@ public:
     Steinberg::tresult PLUGIN_API setBusArrangements(
         Steinberg::Vst::SpeakerArrangement* inputs, Steinberg::int32 numIns,
         Steinberg::Vst::SpeakerArrangement* outputs, Steinberg::int32 numOuts) override;
+    Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) override;
+    Steinberg::tresult PLUGIN_API setProcessing(Steinberg::TBool state) override;
+    Steinberg::uint32 PLUGIN_API getLatencySamples() override;
+    Steinberg::uint32 PLUGIN_API getTailSamples() override;
     Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData& data) override;
+    Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream* state) override;
+    Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream* state) override;
 
 private:
+    void applyLoadedState() noexcept;
+
     Panner panner_;
+
+    // setProcessing は、画面側と処理側のどちらのスレッドからも来る。次の process の頭で消す。
+    std::atomic<bool> needsReset_{false};
+
+    // 読み込んだ状態の受け渡し。画面側が値を書いてから目印を立て、オーディオスレッドが
+    // 目印を下ろしてから読む。読む途中で上書きされても、目印が立ち直すので次で揃う。
+    static_assert(std::atomic<double>::is_always_lock_free);
+    std::array<std::atomic<double>, kParamCount> loaded_{};
+    std::atomic<bool> hasLoaded_{false};
 };
 
 }  // namespace spn
