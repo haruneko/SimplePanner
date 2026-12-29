@@ -11,11 +11,8 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure --no-tests=error
       - run: bash packaging/test_packaging.sh
-      # gen_layout.py は画面の段階で入る(DESIGN §7.3)。入ったら if を外す
-      - if: hashFiles('ui/gen_layout.py') != ''
-        run: python3 ui/test_gen_layout.py
+      - run: python3 ui/test_gen_layout.py
       - name: 画面の生成物に差分が無いことを確かめる
-        if: hashFiles('ui/gen_layout.py') != ''
         run: |
           python3 ui/gen_layout.py
           git diff --exit-code

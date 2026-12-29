@@ -1,0 +1,80 @@
+{
+  "vstgui-ui-description": {
+    "version": "1",
+    "control-tags": {
+      "param.100": "100",
+      "param.101": "101",
+      "param.102": "102",
+      "param.200": "200",
+      "param.201": "201",
+      "param.202": "202"
+    },
+    "templates": {
+      "view": {
+        "attributes": {
+          "class": "CViewContainer",
+          "origin": "0, 0",
+          "size": "600, 368",
+          "transparent": "true"
+        },
+        "children": {
+          "background": {
+            "attributes": {
+              "custom-view-name": "background",
+              "origin": "0, 0",
+              "size": "600, 368"
+            }
+          },
+          "knob.100": {
+            "attributes": {
+              "custom-view-name": "knob",
+              "control-tag": "param.100",
+              "origin": "96, 88",
+              "size": "80, 99"
+            }
+          },
+          "pan.101": {
+            "attributes": {
+              "custom-view-name": "pan",
+              "control-tag": "param.101",
+              "origin": "190, 94",
+              "size": "256, 93"
+            }
+          },
+          "knob.102": {
+            "attributes": {
+              "custom-view-name": "knob",
+              "control-tag": "param.102",
+              "origin": "460, 88",
+              "size": "80, 99"
+            }
+          },
+          "knob.200": {
+            "attributes": {
+              "custom-view-name": "knob",
+              "control-tag": "param.200",
+              "origin": "96, 218",
+              "size": "80, 99"
+            }
+          },
+          "pan.201": {
+            "attributes": {
+              "custom-view-name": "pan",
+              "control-tag": "param.201",
+              "origin": "190, 224",
+              "size": "256, 93"
+            }
+          },
+          "knob.202": {
+            "attributes": {
+              "custom-view-name": "knob",
+              "control-tag": "param.202",
+              "origin": "460, 218",
+              "size": "80, 99"
+            }
+          }
+        }
+      }
+    }
+  }
+}
