@@ -10,3 +10,66 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DSPN_SANITIZE=ON
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure --no-tests=error
+      - run: bash packaging/test_packaging.sh
+      # gen_layout.py は画面の段階で入る(DESIGN §7.3)。入ったら if を外す
+      - if: hashFiles('ui/gen_layout.py') != ''
+        run: python3 ui/test_gen_layout.py
+      - name: 画面の生成物に差分が無いことを確かめる
+        if: hashFiles('ui/gen_layout.py') != ''
+        run: |
+          python3 ui/gen_layout.py
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+
+  plugin:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # 改行は .gitattributes で LF に固定してある
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: vst3sdk
+          key: vst3sdk-${{ hashFiles('tools/sdk.lock', 'tools/fetch-sdk.sh') }}
+      - run: bash tools/fetch-sdk.sh vst3sdk
+      - name: 構成
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          -DVST3_SDK_DIR="$(cygpath -m "$PWD")/vst3sdk"
+      - name: ビルド
+        run: >
+          cmake --build build --config Release --parallel
+          --target SimplePanner spn_core_tests spn_plugin_tests validator
+      - name: 中核と接続部のテスト
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: validator
+        run: build/bin/Release/validator.exe build/VST3/Release/SimplePanner.vst3
+      - name: zip
+        run: bash packaging/make-zip.sh build/VST3/Release/SimplePanner.vst3 dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: win64-zip
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [core, plugin]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: タグと CMake の版が一致することを確かめる
+        run: bash packaging/version.sh "$GITHUB_REF_NAME"
+      - run: gh run download "$GITHUB_RUN_ID" --name win64-zip --dir dist
+      - name: Releases に載せる
+        run: |
+          version=$(bash packaging/version.sh)
+          gh release create "$GITHUB_REF_NAME" "dist/SimplePanner-$version-win64.zip" \
+            --verify-tag --title "SimplePanner $version" --generate-notes
