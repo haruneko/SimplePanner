@@ -54,6 +54,7 @@ tresult PLUGIN_API SimplePannerProcessor::setActive(TBool state)
     {
         // 曲を開くとき、setState は setActive より先に来る。読んだ値も含めて今の値から始める
         mHasLoadedState = false;
+        mHasProcessedAudio = false;
         mEngine.prepare(processSetup.sampleRate);
         mEngine.reset(currentValues());
     }
@@ -68,6 +69,7 @@ tresult PLUGIN_API SimplePannerProcessor::setProcessing(TBool state)
     if (state)
     {
         mHasLoadedState = false;
+        mHasProcessedAudio = false;
         mEngine.reset(currentValues());
     }
     return kResultOk;
@@ -88,6 +90,12 @@ void SimplePannerProcessor::applyLoadedState()
     if (!mHasLoadedState.exchange(false, std::memory_order_acquire))
         return;
     const ParameterValues values = currentValues();
+    if (!mHasProcessedAudio)
+    {
+        // まだ何も鳴らしていないので、つなぐ前の値が無い。最初の音からこの値で鳴らす
+        mEngine.reset(values);
+        return;
+    }
     for (uint32 id = 0; id < kParamCount; ++id)
         mEngine.setParameter(static_cast<ParameterID>(id), values[id]);
 }
@@ -135,6 +143,7 @@ tresult PLUGIN_API SimplePannerProcessor::process(Vst::ProcessData& data)
 
     if (data.numOutputs == 0 || data.numSamples <= 0)
         return kResultOk;
+    mHasProcessedAudio = true;
 
     Vst::AudioBusBuffers& output = data.outputs[0];
     if (data.numInputs > 0 && hasStereoBuffers(data.inputs[0]) && hasStereoBuffers(output))

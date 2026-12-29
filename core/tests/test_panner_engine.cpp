@@ -214,10 +214,14 @@ TEST(PannerEngine, ResetClearsDelayedSound)
 {
     ParameterValues v = defaultValues();
     v[kParamLeftDelay] = 0.1;
+    v[kParamRightDelay] = 0.1;
     PannerEngine e = engine(v);
     run(e, constant(1000, 1.0f, 1.0f));
     e.reset(v);
-    for (float x : run(e, constant(1000, 0.0f, 0.0f)).left)
+    const auto out = run(e, constant(1000, 0.0f, 0.0f));
+    for (float x : out.left)
+        ASSERT_EQ(x, 0.0f);
+    for (float x : out.right)
         ASSERT_EQ(x, 0.0f);
 }
 

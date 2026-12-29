@@ -46,6 +46,8 @@ private:
     std::array<std::atomic<double>, kParamCount> mValues;
     // setState で読んだ値を、次の process でエンジンに渡す印
     std::atomic<bool> mHasLoadedState{false};
+    // 処理を始めてから、もう音を通したか
+    bool mHasProcessedAudio = false;
 };
 
 } // namespace SimplePanner

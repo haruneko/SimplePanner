@@ -198,6 +198,45 @@ TEST(ProcessorAudio, StateLoadedWhileActive_ReachesTheSound)
     EXPECT_NEAR(out.left.back(), std::pow(10.0f, -16.0f / 20.0f), 1e-5f);
 }
 
+// 動き始めてから、最初の音より前に保存した値を渡すホストもありうる
+TEST(ProcessorAudio, StateLoadedBeforeFirstBlock_SoundsFromTheFirstSample)
+{
+    State s = defaultState();
+    s[kParamLeftPan] = panToNormalized(100.0f);
+    s[kParamMasterGain] = 0.0; // 無音
+    for (bool isRestarted : {false, true})
+    {
+        Host h;
+        h.activate();
+        h.processor->setProcessing(true);
+        if (isRestarted)
+        {
+            h.process(constant(512, 1.0f, 1.0f));
+            h.processor->setProcessing(false);
+            h.processor->setProcessing(true);
+        }
+        EXPECT_EQ(h.load(s), kResultOk);
+        h.process(constant(0, 0, 0)); // 値だけを渡す、長さ 0 の呼び出し
+        const Stereo out = h.process(constant(512, 1.0f, 1.0f));
+        EXPECT_EQ(firstNonZero(out.left), -1) << isRestarted;
+        EXPECT_EQ(firstNonZero(out.right), -1) << isRestarted;
+    }
+}
+
+// 鳴っている間の読み込みは、これまでどおりなめらかにつなぐ
+TEST(ProcessorAudio, StateLoadedWhilePlaying_IsSmoothed)
+{
+    Host h;
+    h.activate();
+    h.process(constant(512, 1.0f, 1.0f));
+    State s = defaultState();
+    s[kParamMasterGain] = dbToNormalized(-20.0f);
+    h.load(s);
+    const Stereo out = h.process(constant(48000, 1.0f, 1.0f));
+    EXPECT_GT(out.left.front(), 0.9f);
+    EXPECT_NEAR(out.left.back(), 0.1f, 1e-5f);
+}
+
 TEST(ProcessorAudio, Automation_ReachesSoundAndSavedState)
 {
     Host h;
@@ -292,6 +331,7 @@ TEST(ProcessorAudio, RestartingProcessing_ClearsDelayedSound)
 {
     State s = defaultState();
     s[kParamLeftDelay] = 1.0;
+    s[kParamRightDelay] = 1.0;
     Host h;
     h.load(s);
     h.activate();
@@ -299,8 +339,12 @@ TEST(ProcessorAudio, RestartingProcessing_ClearsDelayedSound)
     h.process(constant(4800, 1.0f, 1.0f));
     h.processor->setProcessing(false);
     h.processor->setProcessing(true);
-    EXPECT_EQ(firstNonZero(h.process(constant(4800, 0.0f, 0.0f)).left), -1);
-    EXPECT_EQ(firstNonZero(h.process(impulse(9600)).left), 4800); // 設定は残る
+    const Stereo silent = h.process(constant(4800, 0.0f, 0.0f));
+    EXPECT_EQ(firstNonZero(silent.left), -1);
+    EXPECT_EQ(firstNonZero(silent.right), -1);
+    const Stereo out = h.process(impulse(9600)); // 設定は残る
+    EXPECT_EQ(firstNonZero(out.left), 4800);
+    EXPECT_EQ(firstNonZero(out.right), 4800);
 }
 
 TEST(ProcessorAudio, LastPointOfABlockWins)
