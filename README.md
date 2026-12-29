@@ -20,14 +20,14 @@ SimplePanner is a free, open source (MIT) VST3 effect for 64-bit Windows. It giv
 - **Install:** download the zip from [Releases](https://github.com/haruneko/SimplePanner/releases), close your DAW, and copy the whole `SimplePanner.vst3` folder to `C:\Program Files\Common Files\VST3\`. Use it on a stereo track.
 - **Settings:** for each input, pan (equal power, -3 dB at the center), gain (-60 dB, which is silence, to +6 dB) and delay (0 to 100 ms); plus master gain and a link switch for the two gains.
 - **By default** the sound passes through unchanged. The delay is an intended effect, so it is not reported to the host as latency.
-- **Not tested in any DAW yet.** It passes its automated tests and the VST3 SDK validator.
+- **Tested in:** an earlier build worked in ABILITY. This version has not been tested in a DAW yet, but it passes its automated tests and the VST3 SDK validator.
 
 The software is provided as-is. If you find a bug, tell me and I might fix it, but getting an AI such as Claude and having it fix the source code is probably the surer way.
 
 ## 動作環境
 
 - 64bit の Windows
-- VST3 に対応した 64bit の DAW(DAW での動作確認はまだしていません。自動テストと VST3 SDK の validator には合格しています)
+- VST3 に対応した 64bit の DAW(整備前の版は ABILITY で動作を確認しています。この版の DAW での確認はまだですが、自動テストと VST3 SDK の validator には合格しています)
 
 ## 入れ方
 
