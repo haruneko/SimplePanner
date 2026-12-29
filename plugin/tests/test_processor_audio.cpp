@@ -57,6 +57,9 @@ struct Host
 {
     IPtr<SimplePannerProcessor> processor = owned(new SimplePannerProcessor);
     ParameterChanges changes{16};
+    // 使っていないバスでは、ホストは番地に null を渡してよい
+    bool isInputNull = false, isOutputNull = false;
+    uint64 silenceFlags = 0; // 最後の process が返したもの
 
     Host() { EXPECT_EQ(processor->initialize(nullptr), kResultOk); }
     ~Host()
@@ -102,8 +105,8 @@ struct Host
     {
         const auto n = static_cast<int32>(in.left.size());
         Stereo out = constant(n, 99.0f, 99.0f);
-        float* inputs[] = {in.left.data(), in.right.data()};
-        float* outputs[] = {out.left.data(), out.right.data()};
+        float* inputs[] = {isInputNull ? nullptr : in.left.data(), isInputNull ? nullptr : in.right.data()};
+        float* outputs[] = {isOutputNull ? nullptr : out.left.data(), isOutputNull ? nullptr : out.right.data()};
         AudioBusBuffers inBus, outBus;
         inBus.numChannels = outBus.numChannels = 2;
         inBus.channelBuffers32 = inputs;
@@ -118,6 +121,7 @@ struct Host
         data.inputParameterChanges = &changes;
         EXPECT_EQ(processor->process(data), kResultOk);
         changes.clearQueue();
+        silenceFlags = outBus.silenceFlags;
         return out;
     }
 };
@@ -264,6 +268,51 @@ TEST(ProcessorAudio, NoInputBus_OutputsSilence)
     const Stereo out = h.process(constant(64, 1.0f, 1.0f), false);
     EXPECT_EQ(firstNonZero(out.left), -1);
     EXPECT_EQ(firstNonZero(out.right), -1);
+    EXPECT_EQ(h.silenceFlags, 3u);
+    h.process(constant(64, 1.0f, 1.0f));
+    EXPECT_EQ(h.silenceFlags, 0u); // 音が出ているのに無音と伝えない
+}
+
+TEST(ProcessorAudio, InactiveBusesWithNullBuffers_AreSafe)
+{
+    Host h;
+    h.activate();
+    h.isInputNull = true;
+    const Stereo out = h.process(constant(64, 1.0f, 1.0f));
+    EXPECT_EQ(firstNonZero(out.left), -1);
+    EXPECT_EQ(firstNonZero(out.right), -1);
+    h.isOutputNull = true;
+    h.process(constant(64, 1.0f, 1.0f));
+    h.isInputNull = false;
+    h.process(constant(64, 1.0f, 1.0f));
+}
+
+// setActive を挟まずに止めて、別の位置から再生するホストがありうる
+TEST(ProcessorAudio, RestartingProcessing_ClearsDelayedSound)
+{
+    State s = defaultState();
+    s[kParamLeftDelay] = 1.0;
+    Host h;
+    h.load(s);
+    h.activate();
+    h.processor->setProcessing(true);
+    h.process(constant(4800, 1.0f, 1.0f));
+    h.processor->setProcessing(false);
+    h.processor->setProcessing(true);
+    EXPECT_EQ(firstNonZero(h.process(constant(4800, 0.0f, 0.0f)).left), -1);
+    EXPECT_EQ(firstNonZero(h.process(impulse(9600)).left), 4800); // 設定は残る
+}
+
+TEST(ProcessorAudio, LastPointOfABlockWins)
+{
+    Host h;
+    h.activate();
+    int32 index = 0;
+    IParamValueQueue* queue = h.changes.addParameterData(kParamLeftGain, index);
+    queue->addPoint(0, 0.0, index);
+    queue->addPoint(63, dbToNormalized(-20.0f), index);
+    h.process(constant(64, 1.0f, 1.0f));
+    EXPECT_NEAR(h.process(constant(48000, 1.0f, 1.0f)).left.back(), 0.1f, 1e-5f);
 }
 
 // 遅延は狙った効果なので、補正されないよう遅れとしては報告しない。余韻としては報告する

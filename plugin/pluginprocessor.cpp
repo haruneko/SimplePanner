@@ -61,6 +61,19 @@ tresult PLUGIN_API SimplePannerProcessor::setActive(TBool state)
 }
 
 //------------------------------------------------------------------------
+tresult PLUGIN_API SimplePannerProcessor::setProcessing(TBool state)
+{
+    // setActive を挟まずに止めて始め直すホストで、前の音を残さない。
+    // 音のスレッドから呼ばれうるので、確保はしない
+    if (state)
+    {
+        mHasLoadedState = false;
+        mEngine.reset(currentValues());
+    }
+    return kResultOk;
+}
+
+//------------------------------------------------------------------------
 ParameterValues SimplePannerProcessor::currentValues() const
 {
     ParameterValues values{};
@@ -107,6 +120,14 @@ void SimplePannerProcessor::applyParameterChanges(Vst::IParameterChanges* change
 }
 
 //------------------------------------------------------------------------
+// 使っていないバスでは、チャンネル数はそのままで音の番地が null のことがある
+//------------------------------------------------------------------------
+static bool hasStereoBuffers(const Vst::AudioBusBuffers& bus)
+{
+    return bus.numChannels >= 2 && bus.channelBuffers32[0] && bus.channelBuffers32[1];
+}
+
+//------------------------------------------------------------------------
 tresult PLUGIN_API SimplePannerProcessor::process(Vst::ProcessData& data)
 {
     applyLoadedState();
@@ -116,8 +137,7 @@ tresult PLUGIN_API SimplePannerProcessor::process(Vst::ProcessData& data)
         return kResultOk;
 
     Vst::AudioBusBuffers& output = data.outputs[0];
-    const bool hasStereoInput = data.numInputs > 0 && data.inputs[0].numChannels >= 2;
-    if (hasStereoInput && output.numChannels >= 2)
+    if (data.numInputs > 0 && hasStereoBuffers(data.inputs[0]) && hasStereoBuffers(output))
     {
         float** in = data.inputs[0].channelBuffers32;
         float** out = output.channelBuffers32;
@@ -127,7 +147,8 @@ tresult PLUGIN_API SimplePannerProcessor::process(Vst::ProcessData& data)
     else
     {
         for (int32 c = 0; c < output.numChannels; ++c)
-            std::fill_n(output.channelBuffers32[c], data.numSamples, 0.0f);
+            if (float* out = output.channelBuffers32[c])
+                std::fill_n(out, data.numSamples, 0.0f);
         output.silenceFlags = (uint64(1) << output.numChannels) - 1;
     }
 
