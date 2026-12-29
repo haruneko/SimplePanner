@@ -4,7 +4,6 @@
 #pragma once
 
 #include <cmath>
-#include <algorithm>
 
 namespace Steinberg {
 namespace SimplePanner {
@@ -24,11 +23,11 @@ public:
      * The smoothing time is the time it takes to reach ~63% of the target value.
      */
     ParameterSmoother(float smoothingTimeMs = 10.0f)
-        : mCurrentValue(0.0f)
-        , mTargetValue(0.0f)
+        : mCurrentValue(0.0)
+        , mTargetValue(0.0)
         , mSmoothingTimeMs(smoothingTimeMs)
         , mSampleRate(48000.0)
-        , mAlpha(0.0f)
+        , mAlpha(0.0)
     {
         updateCoefficient();
     }
@@ -78,7 +77,10 @@ public:
     float getNext() {
         // One-pole IIR: y[n] = y[n-1] + alpha * (target - y[n-1])
         mCurrentValue += mAlpha * (mTargetValue - mCurrentValue);
-        return mCurrentValue;
+        // Land exactly on the target; the filter alone never gets there
+        if (std::abs(mTargetValue - mCurrentValue) < 1e-6)
+            mCurrentValue = mTargetValue;
+        return static_cast<float>(mCurrentValue);
     }
 
     /**
@@ -100,8 +102,15 @@ public:
      */
     bool isSmoothing() const {
         // Consider converged if difference is very small (0.1%)
-        const float epsilon = 0.001f;
+        const double epsilon = 0.001;
         return std::abs(mCurrentValue - mTargetValue) > epsilon;
+    }
+
+    /**
+     * @brief Check if the value has landed exactly on the target
+     */
+    bool isSettled() const {
+        return mCurrentValue == mTargetValue;
     }
 
     /**
@@ -109,7 +118,7 @@ public:
      * @return Current value
      */
     float getCurrentValue() const {
-        return mCurrentValue;
+        return static_cast<float>(mCurrentValue);
     }
 
     /**
@@ -117,7 +126,7 @@ public:
      * @return Target value
      */
     float getTargetValue() const {
-        return mTargetValue;
+        return static_cast<float>(mTargetValue);
     }
 
 private:
@@ -130,27 +139,19 @@ private:
      */
     void updateCoefficient() {
         if (mSampleRate <= 0.0 || mSmoothingTimeMs <= 0.0f) {
-            mAlpha = 1.0f;  // No smoothing
+            mAlpha = 1.0;  // No smoothing
             return;
         }
 
-        // Convert smoothing time to seconds
-        float smoothingTimeSec = mSmoothingTimeMs / 1000.0f;
-
-        // Calculate one-pole IIR coefficient
-        // tau = time constant (time to reach ~63% of target)
-        float tau = smoothingTimeSec;
-        mAlpha = 1.0f - std::exp(-1.0f / (tau * static_cast<float>(mSampleRate)));
-
-        // Clamp to valid range
-        mAlpha = std::max(0.0f, std::min(1.0f, mAlpha));
+        const double tau = mSmoothingTimeMs / 1000.0;
+        mAlpha = 1.0 - std::exp(-1.0 / (tau * mSampleRate));
     }
 
-    float mCurrentValue;        ///< Current smoothed value
-    float mTargetValue;         ///< Target value to smooth towards
+    double mCurrentValue;       ///< Current smoothed value
+    double mTargetValue;        ///< Target value to smooth towards
     float mSmoothingTimeMs;     ///< Smoothing time in milliseconds
     double mSampleRate;         ///< Sample rate in Hz
-    float mAlpha;               ///< Smoothing coefficient
+    double mAlpha;              ///< Smoothing coefficient
 };
 
 } // namespace SimplePanner

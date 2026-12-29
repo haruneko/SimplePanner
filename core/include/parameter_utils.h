@@ -43,6 +43,8 @@ inline float dbToNormalized(float db) {
 inline float dbToLinear(float db) {
     // -60dB is treated as -∞ (complete mute)
     if (db <= -60.0f) return 0.0f;
+    // 0dB の正規化値(10/11)は浮動小数点で割り切れず、わずかにずれる。素通しになるよう丸める
+    if (std::abs(db) < 1e-4f) return 1.0f;
     return std::pow(10.0f, db / 20.0f);
 }
 

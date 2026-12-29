@@ -1,8 +1,10 @@
 #pragma once
 
 #include "public.sdk/source/vst/vstaudioeffect.h"
-#include "delay_line.h"
-#include "parameter_smoother.h"
+#include "panner_engine.h"
+
+#include <array>
+#include <atomic>
 
 namespace Steinberg {
 namespace SimplePanner {
@@ -14,15 +16,15 @@ class SimplePannerProcessor : public Vst::AudioEffect
 {
 public:
     SimplePannerProcessor();
-    ~SimplePannerProcessor() SMTG_OVERRIDE;
 
     // AudioEffect のオーバーライド
     tresult PLUGIN_API initialize(FUnknown* context) SMTG_OVERRIDE;
-    tresult PLUGIN_API terminate() SMTG_OVERRIDE;
+    tresult PLUGIN_API setBusArrangements(Vst::SpeakerArrangement* inputs, int32 numIns,
+                                          Vst::SpeakerArrangement* outputs, int32 numOuts) SMTG_OVERRIDE;
     tresult PLUGIN_API setActive(TBool state) SMTG_OVERRIDE;
     tresult PLUGIN_API process(Vst::ProcessData& data) SMTG_OVERRIDE;
-    tresult PLUGIN_API setupProcessing(Vst::ProcessSetup& newSetup) SMTG_OVERRIDE;
     tresult PLUGIN_API canProcessSampleSize(int32 symbolicSampleSize) SMTG_OVERRIDE;
+    uint32 PLUGIN_API getTailSamples() SMTG_OVERRIDE;
     tresult PLUGIN_API setState(IBStream* state) SMTG_OVERRIDE;
     tresult PLUGIN_API getState(IBStream* state) SMTG_OVERRIDE;
 
@@ -32,31 +34,17 @@ public:
         return (Vst::IAudioProcessor*)new SimplePannerProcessor;
     }
 
-protected:
-    // Delay lines
-    DelayLine mDelayLeft;
-    DelayLine mDelayRight;
+private:
+    ParameterValues currentValues() const;
+    void applyLoadedState();
+    void applyParameterChanges(Vst::IParameterChanges* changes);
 
-    // Parameter smoothers
-    ParameterSmoother mLeftPanSmoother;
-    ParameterSmoother mLeftGainSmoother;
-    ParameterSmoother mRightPanSmoother;
-    ParameterSmoother mRightGainSmoother;
-    ParameterSmoother mMasterGainSmoother;
+    PannerEngine mEngine;
 
-    // Current parameter values (normalized 0.0 - 1.0)
-    double mLeftPan;
-    double mLeftGain;
-    double mLeftDelay;
-    double mRightPan;
-    double mRightGain;
-    double mRightDelay;
-    double mMasterGain;
-    double mLinkGain;
-
-    // Processing state
-    double mSampleRate;
-    bool mIsActive;
+    // 今の値(正規化値)。setState と getState は音のスレッドと同時に呼ばれうるので atomic にする
+    std::array<std::atomic<double>, kParamCount> mValues;
+    // setState で読んだ値を、次の process でエンジンに渡す印
+    std::atomic<bool> mHasLoadedState{false};
 };
 
 } // namespace SimplePanner

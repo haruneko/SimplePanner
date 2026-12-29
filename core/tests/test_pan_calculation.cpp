@@ -180,3 +180,10 @@ TEST(PanCalculation, Monotonic_RightGainIncreases) {
         prevRightGain = gains.right;
     }
 }
+
+TEST(PanCalculation, Ends_AreExact) {
+    EXPECT_EQ(calculatePanGains(-100.0f).left, 1.0f);
+    EXPECT_EQ(calculatePanGains(-100.0f).right, 0.0f);
+    EXPECT_EQ(calculatePanGains(100.0f).left, 0.0f);
+    EXPECT_EQ(calculatePanGains(100.0f).right, 1.0f);
+}

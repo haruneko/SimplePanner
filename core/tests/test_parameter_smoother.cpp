@@ -321,3 +321,19 @@ TEST(ParameterSmoother, GetCurrentValue_ReturnsLastValue) {
 
     EXPECT_FLOAT_EQ(smoother.getCurrentValue(), value);
 }
+
+// 0 に向かうときも端数が残らず、極端に小さい数(計算が遅くなる)にもならない
+TEST(ParameterSmoother, LandsExactlyOnTarget) {
+    for (double rate : {22050.0, 48000.0, 384000.0}) {
+        for (float target : {0.0f, 1.0f, 60.0f / 66.0f}) {
+            ParameterSmoother smoother;
+            smoother.setSampleRate(rate);
+            smoother.reset(0.5f);
+            smoother.setTarget(target);
+            EXPECT_FALSE(smoother.isSettled());
+            for (int i = 0; i < static_cast<int>(rate * 0.2); ++i) smoother.getNext();
+            EXPECT_TRUE(smoother.isSettled()) << rate;
+            EXPECT_EQ(smoother.getNext(), target) << rate;
+        }
+    }
+}

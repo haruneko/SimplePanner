@@ -14,7 +14,8 @@ namespace SimplePanner {
  * @brief Circular buffer based delay line
  *
  * Provides sample-accurate delay for audio signals using a circular buffer.
- * Delay amount can be changed in real-time without artifacts (no interpolation).
+ * Delay amount can be changed in real-time. The read position jumps (no
+ * interpolation or crossfade), so a change during sound may click.
  */
 class DelayLine {
 public:
@@ -80,25 +81,14 @@ public:
 
         size_t bufferSize = mBuffer.size();
 
-        // Calculate read position
-        // Special handling for delay=0: read from 1 sample back (minimum delay)
-        // For delay>0: read from delay samples back
-        size_t effectiveDelay;
-        if (mDelaySamples == 0) {
-            effectiveDelay = 1;  // Minimum 1-sample delay
-        } else {
-            effectiveDelay = mDelaySamples;
+        // Delay 0 passes the input through; otherwise read delay samples back
+        float output = input;
+        if (mDelaySamples > 0) {
+            size_t readIndex = mWriteIndex >= mDelaySamples
+                ? mWriteIndex - mDelaySamples
+                : mWriteIndex + bufferSize - mDelaySamples;
+            output = mBuffer[readIndex];
         }
-
-        size_t readIndex;
-        if (mWriteIndex >= effectiveDelay) {
-            readIndex = mWriteIndex - effectiveDelay;
-        } else {
-            readIndex = bufferSize - (effectiveDelay - mWriteIndex);
-        }
-
-        // Read delayed sample
-        float output = mBuffer[readIndex];
 
         // Write input sample at current write position
         mBuffer[mWriteIndex] = input;

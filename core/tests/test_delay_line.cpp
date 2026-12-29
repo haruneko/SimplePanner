@@ -17,10 +17,10 @@ TEST(DelayLine, NoDelay_OutputEqualsInput) {
     delay.setDelay(0);   // No delay
 
     // Process samples with no delay
-    EXPECT_FLOAT_EQ(delay.process(1.0f), 0.0f);  // First output is 0 (empty buffer)
-    EXPECT_FLOAT_EQ(delay.process(2.0f), 1.0f);  // Second output is previous input
-    EXPECT_FLOAT_EQ(delay.process(3.0f), 2.0f);
-    EXPECT_FLOAT_EQ(delay.process(4.0f), 3.0f);
+    EXPECT_FLOAT_EQ(delay.process(1.0f), 1.0f);
+    EXPECT_FLOAT_EQ(delay.process(2.0f), 2.0f);
+    EXPECT_FLOAT_EQ(delay.process(3.0f), 3.0f);
+    EXPECT_FLOAT_EQ(delay.process(4.0f), 4.0f);
 }
 
 TEST(DelayLine, OneSampleDelay_OutputDelayedByOne) {
@@ -137,9 +137,13 @@ TEST(DelayLine, ZeroDelayAfterNonZero_Works) {
     // Change to zero delay
     delay.setDelay(0);
 
-    // Should get immediate output (previous input)
-    EXPECT_FLOAT_EQ(delay.process(4.0f), 3.0f);
-    EXPECT_FLOAT_EQ(delay.process(5.0f), 4.0f);
+    // Should get immediate output
+    EXPECT_FLOAT_EQ(delay.process(4.0f), 4.0f);
+    EXPECT_FLOAT_EQ(delay.process(5.0f), 5.0f);
+
+    // The input is still recorded while the delay is zero
+    delay.setDelay(2);
+    EXPECT_FLOAT_EQ(delay.process(6.0f), 4.0f);
 }
 
 //------------------------------------------------------------------------------
