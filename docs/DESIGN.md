@@ -703,6 +703,7 @@ SimplePanner-<版>-win64.zip
 - README.txt に、v1.0.0 からの置き換えの注意を短く入れる: 名前とファイル名は v1.0.0 と同じで、同じフォルダーに入れると置き換わること。中身は作り直した別のプラグインで、v1.0.0 を使った曲はこの版では開けないこと。
 - README.txt に「モノラルのトラックでは、上下の段に同じ音が入る」と 1 行書く(要求「配布」)。
 - 第三者ライブラリの表記、VST の商標の一文、VST ロゴを使わないことは Beeper と同じ。
+- THIRD-PARTY-NOTICES に載せるのは、リンクの結果に実際に入ったものだけ: VST 3 SDK、VSTGUI、Expat(`xmlparser.obj` の中)、RapidJSON(`uijsonpersistence.obj` の中)、stb_textedit(`generictextedit.obj` の中)。VSTGUI に同梱の miniz は、使う部品(`cstream_zlib`)がリンクされず入らない。Release のリンクの記録(link.exe の `/MAP`)で確かめた。SDK を替えたら確かめ直す。
 
 ---
 
